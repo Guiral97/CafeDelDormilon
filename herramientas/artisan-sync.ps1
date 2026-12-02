@@ -1,0 +1,232 @@
+﻿<#
+  Sincronizador Artisan -> app de Café del Dormilón (tabla "tostiones" en Supabase)
+
+  Lee los archivos de tueste (.alog) que Artisan guarda y sube cada tanda nueva a Supabase.
+  Solo inserta tandas que todavía no existen: nunca pisa lo que se anota en la app
+  (peso tostado, café verde, pedidos, notas).
+
+  Uso (en PowerShell, desde la carpeta del proyecto):
+    .\herramientas\artisan-sync.ps1 -Prueba        Muestra lo que subiría, sin conectarse a nada
+    .\herramientas\artisan-sync.ps1 -Configurar    Guarda el correo y la contraseña del usuario del sincronizador
+    .\herramientas\artisan-sync.ps1 -Todo          Sube todas las tandas (historial completo)
+    .\herramientas\artisan-sync.ps1                Sube las tandas nuevas o cambiadas desde la última vez
+    .\herramientas\artisan-sync.ps1 -Vigilar       Se queda revisando cada minuto (lo usa la tarea automática)
+    .\herramientas\artisan-sync.ps1 -Instalar      Crea la tarea que lo arranca al iniciar sesión en Windows
+    .\herramientas\artisan-sync.ps1 -Desinstalar   Quita esa tarea
+
+  La configuración queda en %APPDATA%\CafeDelDormilon\ (fuera del proyecto). La contraseña se guarda
+  cifrada con la cuenta de Windows: solo este usuario en este computador puede leerla.
+#>
+param(
+  [switch]$Prueba, [switch]$Configurar, [switch]$Todo, [switch]$Vigilar,
+  [switch]$Instalar, [switch]$Desinstalar
+)
+$ErrorActionPreference = 'Stop'
+
+$Dir      = Join-Path $env:APPDATA 'CafeDelDormilon'
+$CfgPath  = Join-Path $Dir 'artisan-sync.json'
+$StatePath = Join-Path $Dir 'artisan-sync-estado.json'
+$LogPath  = Join-Path $Dir 'artisan-sync.log'
+$TaskName = 'Cafe del Dormilon - Artisan'
+New-Item -ItemType Directory -Force $Dir | Out-Null
+
+# Datos públicos del proyecto (los mismos que usa la app en index.html)
+$DefaultUrl = 'https://ujpkqkcejchggctibewk.supabase.co'
+$DefaultKey = 'sb_publishable_CATyhK3BlNjLvEDoQXWXbw_oxcPn8GU'
+
+function Write-Log([string]$msg) {
+  $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg
+  Write-Host $line
+  try { Add-Content -Path $LogPath -Value $line -Encoding UTF8 } catch { }
+}
+
+function Read-Config {
+  $cfg = [ordered]@{ supabaseUrl = $DefaultUrl; anonKey = $DefaultKey; email = ''; passwordCifrada = ''; carpetas = @() }
+  if (Test-Path $CfgPath) {
+    $j = Get-Content $CfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($p in $j.PSObject.Properties) { $cfg[$p.Name] = $p.Value }
+  }
+  return $cfg
+}
+function Save-Config($cfg) {
+  ($cfg | ConvertTo-Json -Depth 4) | Set-Content -Path $CfgPath -Encoding UTF8
+}
+
+# Carpetas donde Artisan guarda: las de la configuración + las de los últimos archivos abiertos en Artisan
+function Get-Folders($cfg) {
+  $list = New-Object System.Collections.Generic.List[string]
+  foreach ($c in @($cfg.carpetas)) { if ($c) { $list.Add([string]$c) } }
+  try {
+    $reg = Get-ItemProperty 'HKCU:\Software\Artisan-Scope\Artisan' -ErrorAction Stop
+    foreach ($v in @($reg.lastLoadedProfile) + @($reg.recentFileList)) {
+      foreach ($p in ("$v" -split '\s(?=[A-Za-z]:[\\/])')) {
+        if ($p -match '\.alog$') { $list.Add((Split-Path ($p -replace '/', '\') -Parent)) }
+      }
+    }
+  } catch { }
+  return $list | ForEach-Object { $_.TrimEnd('\') } | Where-Object { $_ -and (Test-Path $_) } | Sort-Object -Unique
+}
+
+# ---------- lectura de un .alog (es un diccionario de Python escrito como texto) ----------
+function Get-AlogValue([string]$t, [string]$key) {
+  $m = [regex]::Match($t, "'$key':\s*('(?:[^'\\]|\\.)*'|\[[^\]]*\]|[-\d.eE]+|True|False|None)")
+  if (-not $m.Success) { return $null }
+  return $m.Groups[1].Value
+}
+function ConvertFrom-PyString([string]$s) {
+  if ($null -eq $s) { return '' }
+  $s = $s.Trim()
+  if ($s.StartsWith("'") -and $s.EndsWith("'")) { $s = $s.Substring(1, $s.Length - 2) }
+  $s = [regex]::Replace($s, '\\x([0-9a-fA-F]{2})', { param($m) [string][char][Convert]::ToInt32($m.Groups[1].Value, 16) })
+  $s = [regex]::Replace($s, '\\u([0-9a-fA-F]{4})', { param($m) [string][char][Convert]::ToInt32($m.Groups[1].Value, 16) })
+  return ($s -replace '\\n', "`n" -replace "\\'", "'" -replace '\\\\', '\').Trim()
+}
+function Get-Number($v) {
+  if ($null -eq $v -or $v -eq 'None') { return $null }
+  $d = 0.0
+  if ([double]::TryParse(($v -replace "'", ''), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { return $d }
+  return $null
+}
+function Read-Alog([IO.FileInfo]$file) {
+  $t = Get-Content $file.FullName -Raw -Encoding UTF8
+  $uuid  = ConvertFrom-PyString (Get-AlogValue $t 'roastUUID')
+  $lote  = Get-Number (Get-AlogValue $t 'roastbatchnr')
+  $drop  = Get-Number (Get-AlogValue $t 'DROP_time')
+  if (-not $uuid) { return [pscustomobject]@{ omitida = 'sin identificador de Artisan' } }
+  if (-not $lote -or $lote -le 0) { return [pscustomobject]@{ omitida = 'sin número de tanda (prueba o tueste cancelado)' } }
+  if (-not $drop -or $drop -le 0) { return [pscustomobject]@{ omitida = 'sin descarga (DROP)' } }
+
+  # weight = [entrada, salida, 'unidad']
+  $w = Get-AlogValue $t 'weight'
+  $verde = 0; $tostado = $null
+  $wm = [regex]::Match("$w", '^\[\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*,\s*''([^'']*)''')
+  if ($wm.Success) {
+    $unit = $wm.Groups[3].Value.ToLower()
+    $f = @{ kg = 1000; g = 1; lb = 453.59237; oz = 28.349523 }[$unit]
+    if (-not $f) { $f = 1000 }
+    $verde = [math]::Round((Get-Number $wm.Groups[1].Value) * $f)
+    $out = (Get-Number $wm.Groups[2].Value) * $f
+    if ($out -gt 0) { $tostado = [math]::Round($out) }
+  }
+  $epoch = Get-Number (Get-AlogValue $t 'roastepoch')
+  $iso = if ($epoch) { [DateTimeOffset]::FromUnixTimeSeconds([long]$epoch).ToString('yyyy-MM-ddTHH:mm:ssZ') } else { $null }
+  $fecha = ConvertFrom-PyString (Get-AlogValue $t 'roastisodate')
+
+  return [pscustomobject]@{
+    omitida    = $null
+    id         = $uuid
+    archivo    = $file.Name
+    tostado_en = $iso
+    fecha      = $(if ($fecha) { $fecha } else { $null })
+    lote       = [int]$lote
+    titulo     = ConvertFrom-PyString (Get-AlogValue $t 'title')
+    verde_g    = $verde
+    tostado_g  = $tostado
+    duracion_s = [math]::Round($drop)
+    origen     = ConvertFrom-PyString (Get-AlogValue $t 'beans')
+    notas      = ConvertFrom-PyString (Get-AlogValue $t 'roastingnotes')
+  }
+}
+
+# ---------- Supabase ----------
+function Get-Token($cfg) {
+  if (-not $cfg.email -or -not $cfg.passwordCifrada) {
+    throw 'Falta el usuario del sincronizador. Corre primero:  .\herramientas\artisan-sync.ps1 -Configurar'
+  }
+  $sec = ConvertTo-SecureString $cfg.passwordCifrada
+  $pw = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+  $body = [Text.Encoding]::UTF8.GetBytes((@{ email = $cfg.email; password = $pw } | ConvertTo-Json))
+  $r = Invoke-RestMethod -Method Post -Uri "$($cfg.supabaseUrl)/auth/v1/token?grant_type=password" `
+        -Headers @{ apikey = $cfg.anonKey } -ContentType 'application/json' -Body $body
+  return $r.access_token
+}
+function Send-Rows($cfg, $token, $rows) {
+  for ($i = 0; $i -lt $rows.Count; $i += 50) {
+    $chunk = @($rows[$i..([math]::Min($i + 49, $rows.Count - 1))] | Select-Object id, archivo, tostado_en, fecha, lote, titulo, verde_g, tostado_g, duracion_s, origen, notas,
+      @{ n = 'ultimo_cambio_por'; e = { 'artisan-sync' } })
+    $json = ConvertTo-Json -InputObject $chunk -Depth 3 -Compress
+    Invoke-RestMethod -Method Post -Uri "$($cfg.supabaseUrl)/rest/v1/tostiones?on_conflict=id" `
+      -Headers @{ apikey = $cfg.anonKey; Authorization = "Bearer $token"; Prefer = 'resolution=ignore-duplicates,return=minimal' } `
+      -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) | Out-Null
+  }
+}
+
+# ---------- una pasada ----------
+function Invoke-Sync([switch]$All, [switch]$DryRun) {
+  $cfg = Read-Config
+  $folders = @(Get-Folders $cfg)
+  if (-not $folders.Count) { Write-Log ('No encontré la carpeta donde Artisan guarda los tuestes. Agrégala en "carpetas" dentro de ' + $CfgPath); return }
+
+  $state = @{}
+  if ((Test-Path $StatePath) -and -not $All) {
+    (Get-Content $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $state[$_.Name] = [long]$_.Value }
+  }
+  $limit = (Get-Date).AddSeconds(-10)   # archivos que Artisan acaba de escribir: se esperan a la siguiente vuelta
+  $files = foreach ($f in $folders) { Get-ChildItem -LiteralPath $f -Filter *.alog -File -ErrorAction SilentlyContinue }
+  $pending = @($files | Where-Object { $_.LastWriteTime -lt $limit -and $state[$_.FullName] -ne $_.LastWriteTime.Ticks } | Sort-Object LastWriteTime)
+  if (-not $pending.Count) { if ($DryRun -or $All) { Write-Log 'No hay tandas nuevas.' }; return }
+
+  $rows = @(); $skipped = 0
+  foreach ($f in $pending) {
+    try {
+      $r = Read-Alog $f
+      if ($r.omitida) { $skipped++; if ($DryRun) { Write-Host ("  omitida  {0}  ({1})" -f $f.Name, $r.omitida) } }
+      else { $rows += $r }
+    } catch { Write-Log "No pude leer $($f.Name): $($_.Exception.Message)" }
+  }
+
+  if ($DryRun) {
+    $rows | Format-Table @{n='Tanda';e={'#' + $_.lote}}, fecha, titulo, @{n='Verde (g)';e={$_.verde_g}}, @{n='Tostado (g)';e={ if ($_.tostado_g) { $_.tostado_g } else { '-' } }}, @{n='Min';e={ '{0}:{1:00}' -f [math]::Floor($_.duracion_s/60), ($_.duracion_s % 60) }}, origen, archivo -AutoSize | Out-String -Width 220 | Write-Host
+    Write-Log ("Prueba: {0} tandas para subir, {1} omitidas (pruebas o sin descarga). No se envió nada." -f $rows.Count, $skipped)
+    return
+  }
+
+  if ($rows.Count) {
+    $token = Get-Token $cfg
+    Send-Rows $cfg $token $rows
+    Write-Log ("Subí {0} tandas a la app ({1} omitidas)." -f $rows.Count, $skipped)
+  }
+  foreach ($f in $pending) { $state[$f.FullName] = $f.LastWriteTime.Ticks }
+  ($state | ConvertTo-Json) | Set-Content -Path $StatePath -Encoding UTF8
+}
+
+# ---------- comandos ----------
+if ($Configurar) {
+  $cfg = Read-Config
+  Write-Host 'Usuario de Supabase para el sincronizador (créalo en Supabase > Authentication > Users).'
+  $email = Read-Host ("Correo [{0}]" -f $cfg.email)
+  if ($email) { $cfg.email = $email.Trim() }
+  $pw = Read-Host 'Contraseña' -AsSecureString
+  if ($pw.Length) { $cfg.passwordCifrada = ConvertFrom-SecureString $pw }
+  $extra = Read-Host 'Carpeta de Artisan adicional (Enter para usar la que Artisan tiene configurada)'
+  if ($extra) { $cfg.carpetas = @(@($cfg.carpetas) + $extra.Trim() | Where-Object { $_ } | Sort-Object -Unique) }
+  Save-Config $cfg
+  try { Get-Token (Read-Config) | Out-Null; Write-Log 'Configuración guardada y probada: el usuario entra bien a Supabase.' }
+  catch { Write-Log "Guardé la configuración, pero no pude entrar a Supabase: $($_.Exception.Message)" }
+  Write-Host ('Carpetas que voy a revisar: ' + ((Get-Folders (Read-Config)) -join ' | '))
+  return
+}
+if ($Instalar) {
+  $ps = (Get-Command powershell.exe).Source
+  $arg = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Vigilar"
+  $action = New-ScheduledTaskAction -Execute $ps -Argument $arg
+  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Description 'Sube a la app de Café del Dormilón las tandas que guarda Artisan.' -Force | Out-Null
+  Start-ScheduledTask -TaskName $TaskName
+  Write-Log "Tarea '$TaskName' instalada y en marcha. Se arranca sola al iniciar sesión en Windows."
+  return
+}
+if ($Desinstalar) {
+  Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+  Write-Log "Tarea '$TaskName' eliminada."
+  return
+}
+if ($Vigilar) {
+  Write-Log 'Vigilando las tandas de Artisan (cada minuto).'
+  while ($true) {
+    try { Invoke-Sync } catch { Write-Log "Error: $($_.Exception.Message)" }
+    Start-Sleep -Seconds 60
+  }
+}
+Invoke-Sync -All:$Todo -DryRun:$Prueba
