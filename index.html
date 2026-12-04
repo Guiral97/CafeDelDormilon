@@ -281,6 +281,17 @@ textarea{min-height:76px;resize:vertical}
 #p-hist .del{min-height:36px;min-width:36px;padding:0;border:0;background:transparent;color:var(--muted);font-size:1.3rem;line-height:1;cursor:pointer;border-radius:10px}
 #p-hist .del:hover{color:var(--ember)}
 #p-hist .when{color:var(--muted);font-size:.88rem}
+.items li.dsc{color:var(--green);font-weight:700}
+
+/* ---------- descuento y recordatorio de cobro ---------- */
+.desc{display:flex;gap:8px;align-items:center}
+.desc input{flex:1;min-width:0}
+.seg{display:flex;gap:4px;flex:none}
+.seg .chip{min-width:48px;min-height:48px;padding:0 12px;font-size:1rem}
+.payacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.payacts .btn{flex:1 1 auto;justify-content:center}
+.btn.remind{color:var(--green);border-color:currentColor}
+.payacts .meta{flex-basis:100%;margin:0}
 .tcurve{--c-bt:var(--ember);--c-et:var(--green);margin:6px 0 4px}
 .tcurve .legend{margin-top:4px}
 .tcurve .legend i.dash{width:14px;height:0;border-radius:0;border-top:2px dashed var(--muted)}
@@ -437,6 +448,10 @@ textarea{min-height:76px;resize:vertical}
         <h3>Detalles</h3>
         <label for="f-notas">Notas</label>
         <textarea id="f-notas" placeholder="Dirección, punto de tueste, recoge en persona…"></textarea>
+        <label for="f-desc">Descuento</label>
+        <div class="desc" data-p="f"><input id="f-desc" type="number" min="0" step="any" inputmode="decimal" placeholder="Sin descuento"><div class="seg" role="group" aria-label="Tipo de descuento"><button type="button" class="chip" data-t="pct" aria-pressed="true">%</button><button type="button" class="chip" data-t="valor" aria-pressed="false">$</button></div></div>
+        <div class="quick desc-quick" data-p="f"><button type="button" class="chip" data-v="5">5 %</button><button type="button" class="chip" data-v="10">10 %</button><button type="button" class="chip" data-v="15">15 %</button></div>
+        <p class="fit" id="f-desc-s"></p>
         <label class="check"><span><b>Ya pagó</b><small id="f-pagado-s">Si no, queda en «Por cobrar»</small></span><input type="checkbox" id="f-pagado" role="switch"></label>
       </section>
     </div>
@@ -482,6 +497,10 @@ textarea{min-height:76px;resize:vertical}
         <h3>Detalles</h3>
         <label for="a-notas">Notas</label>
         <textarea id="a-notas" placeholder="Color, referencia, cuándo llega del proveedor…"></textarea>
+        <label for="a-desc">Descuento</label>
+        <div class="desc" data-p="a"><input id="a-desc" type="number" min="0" step="any" inputmode="decimal" placeholder="Sin descuento"><div class="seg" role="group" aria-label="Tipo de descuento"><button type="button" class="chip" data-t="pct" aria-pressed="true">%</button><button type="button" class="chip" data-t="valor" aria-pressed="false">$</button></div></div>
+        <div class="quick desc-quick" data-p="a"><button type="button" class="chip" data-v="5">5 %</button><button type="button" class="chip" data-v="10">10 %</button><button type="button" class="chip" data-v="15">15 %</button></div>
+        <p class="fit" id="a-desc-s"></p>
         <label class="check"><span><b>Ya pagó</b><small id="a-pagado-s">Si no, queda en «Por cobrar»</small></span><input type="checkbox" id="a-pagado" role="switch"></label>
       </section>
     </div>
@@ -552,6 +571,11 @@ textarea{min-height:76px;resize:vertical}
       <section class="sec">
         <h3>Cuenta</h3>
         <ul class="items" id="p-cuenta"></ul>
+        <div class="payacts">
+          <a class="btn remind" id="p-remind" target="_blank" rel="noopener">Recordar cobro por WhatsApp</a>
+          <button type="button" class="btn" id="p-desc-btn">Aplicar descuento</button>
+          <p class="meta" id="p-remind-s"></p>
+        </div>
       </section>
       <section class="sec">
         <h3>Pago recibido</h3>
@@ -611,7 +635,14 @@ const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-$
 const dayPlus = n => { const d = new Date(); d.setDate(d.getDate()+n); return ymd(d); };
 const today = () => dayPlus(0);
 const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const total = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(+i.precio||0),0);
+// descuento por pedido: {tipo:"pct"|"valor", valor} sobre el valor de los productos; nunca deja el total en negativo
+const subtotal = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(+i.precio||0),0);
+const descMonto = (d, sub) => !d || !(+d.valor > 0) ? 0
+  : Math.min(sub, Math.round(d.tipo==="pct" ? sub*Math.min(100, +d.valor)/100 : +d.valor));
+const descOf = o => descMonto(o.descuento, subtotal(o));
+const descLabel = d => d.tipo==="pct" ? `Descuento ${String(+d.valor).replace(".",",")} %` : "Descuento";
+const total = o => subtotal(o) - descOf(o);
+const descLi = o => descOf(o) ? `<li class="dsc"><span>${descLabel(o.descuento)}</span><span>−${money(descOf(o))}</span></li>` : "";
 // gramos de una presentación: las fijas por tabla, las creadas ("125 g", "1,5 kg") leyendo el texto
 const gramsOf = t => { if(SIZES[t]) return SIZES[t];
   const m = /([\d.,]+)\s*(kg|g)\b/i.exec(t||""); return m ? Math.round(parseFloat(m[1].replace(",","."))*(m[2].toLowerCase()==="kg"?1000:1)) : 0; };
@@ -642,7 +673,8 @@ const toRow = o => ({id:o.id, cliente:o.cliente, tel:o.tel||"", fecha:o.fecha||n
   pagado:!!o.pagado, estado:o.estado, items:o.items, creado:o.creado, ...abonosRow(o),
   ultimo_cambio_via:"app", ultimo_cambio_por:me});
 // solo se envía si el pedido trae abonos: así la app sigue guardando aunque aún no se haya corrido abonos.sql
-const abonosRow = o => Array.isArray(o.abonos) ? {abonos:o.abonos} : {};
+const abonosRow = o => ({...(Array.isArray(o.abonos) ? {abonos:o.abonos} : {}),
+  ...(o.descuento !== undefined ? {descuento:o.descuento} : {})});   // igual con el descuento (descuentos.sql)
 let me = null;
 const fromRow = r => ({...r, fecha:r.fecha||"", tel:r.tel||"", notas:r.notas||""});
 function flash(msg){ $("#sync").textContent = msg; }
@@ -1161,7 +1193,7 @@ $("#tform").addEventListener("submit", e=>{
 });
 
 function itemsHTML(o){
-  return `<ul class="items">${(o.items||[]).map(i=>`<li><span><b>${esc(i.cant)}</b> ${esc(shortTam(i.tam))} · ${esc(i.prod||"Café")}</span><span class="mol">${esc(i.mol)}</span></li>`).join("")}</ul>`;
+  return `<ul class="items">${(o.items||[]).map(i=>`<li><span><b>${esc(i.cant)}</b> ${esc(shortTam(i.tam))} · ${esc(i.prod||"Café")}</span><span class="mol">${esc(i.mol)}</span></li>`).join("")}${descLi(o)}</ul>`;
 }
 
 function card(o){
@@ -1238,13 +1270,21 @@ function openPay(kind, id){
 }
 function renderPay(){
   const o = payOrder(); if(!o){ $("#pdlg").close(); return; }
-  const tot = payTotal(o), ab = abonado(o), s = Math.max(0, tot-ab);
-  $("#p-cuenta").innerHTML = `<li><span>Total del pedido</span><span>${money(tot)}</span></li>`
+  const tot = payTotal(o), ab = abonado(o), s = Math.max(0, tot-ab), dsc = descOf(o);
+  $("#p-cuenta").innerHTML = (dsc ? `<li><span>Productos</span><span>${money(subtotal(o))}</span></li>`
+      + `<li class="dsc"><span>${descLabel(o.descuento)}</span><span>−${money(dsc)}</span></li>` : "")
+    + `<li><span>Total del pedido</span><span>${money(tot)}</span></li>`
     + (ab ? `<li><span>Ya abonó</span><span>${money(ab)}</span></li>` : "")
     + `<li><span>Saldo</span><span>${money(s)}</span></li>`;
   const half = Math.round(s/2/100)*100;
   $("#p-quick").innerHTML = s ? [[s, `Todo el saldo · ${money(s)}`], ...(half>0 && half<s ? [[half, `La mitad · ${money(half)}`]] : [])]
     .map(([v,l])=>`<button type="button" class="chip" data-v="${v}">${l}</button>`).join("") : "";
+  const wa = waLink(o.tel, reminderText(o, payCtx.kind));
+  $("#p-remind").hidden = !wa || !s; if(wa) $("#p-remind").href = wa;
+  $("#p-remind").innerHTML = `${ICON_WA}<span>Recordar cobro por WhatsApp</span>`;
+  $("#p-remind-s").textContent = !s ? "" : wa ? "Abre WhatsApp con el mensaje listo: lo revisas y lo envías tú."
+    : "Agrega el celular del cliente en el pedido para enviarle un recordatorio por WhatsApp.";
+  $("#p-desc-btn").textContent = dsc ? "Cambiar descuento" : "Aplicar descuento";
   const hist = (o.abonos||[]).map((p,i)=>({...p, i})).sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||""));
   $("#p-hist-sec").hidden = !hist.length;
   $("#p-hist").innerHTML = hist.map(p=>`<li><span class="when">${esc(p.fecha ? fmtDay(p.fecha) : "Sin fecha")}</span><span>${money(p.valor)}
@@ -1260,6 +1300,35 @@ function calcPay(){
   document.querySelectorAll("#p-quick .chip").forEach(c=>c.setAttribute("aria-pressed", +c.dataset.v===v));
 }
 function savePay(o){ payCtx.kind==="cafe" ? persist(o) : persistAcc(o); }
+// enlace de WhatsApp al celular del cliente (10 dígitos = Colombia, se le antepone 57)
+function waLink(tel, text){
+  const t = (tel||"").replace(/\D/g,""); if(!t) return "";
+  return `https://wa.me/${t.length===10 ? "57"+t : t}?text=${encodeURIComponent(text)}`;
+}
+// mensaje de recordatorio de cobro: saldo, productos, descuento y abonos; el usuario lo revisa antes de enviarlo
+function reminderText(o, kind){
+  const tot = kind==="cafe" ? total(o) : accSale(o), ab = abonado(o), s = Math.max(0, tot-ab), dsc = descOf(o);
+  const name = (o.cliente||"").trim().split(/\s+/)[0];
+  const items = (o.items||[]).map(i => kind==="cafe"
+    ? `• ${i.cant} × ${shortTam(i.tam)}${i.prod && i.prod!=="Café" ? ` · ${i.prod}` : " de café"}${i.mol ? ` (${i.mol.toLowerCase()})` : ""}`
+    : `• ${i.cant} × ${i.prod}`).join("\n");
+  const cuando = o.estado==="entregado" && o.fecha
+    ? ` que te entregamos el ${new Date(o.fecha+"T12:00").toLocaleDateString("es-CO",{day:"numeric",month:"long"})}` : "";
+  return [
+    `Hola${name ? " "+name : ""}, ¿cómo estás? Te escribo de Café del Dormilón.`,
+    `Te recuerdo que tienes un saldo pendiente de *${money(s)}* por tu pedido${cuando}:`,
+    items,
+    dsc ? `Total ${money(tot)}, ya con un descuento de ${money(dsc)}.` : `Total ${money(tot)}.`,
+    ab ? `Ya recibimos ${money(ab)} en abonos, ¡gracias!` : "",
+    `Quedo atento para cuando puedas hacer el pago. ¡Muchas gracias!`
+  ].filter(Boolean).join("\n");
+}
+$("#p-desc-btn").onclick = ()=>{
+  const {kind, id} = payCtx; $("#pdlg").close();
+  kind==="cafe" ? openForm(id) : openAccForm(id);
+  const inp = $(kind==="cafe" ? "#f-desc" : "#a-desc");
+  inp.scrollIntoView({block:"center"}); inp.focus();
+};
 $("#p-valor").addEventListener("input", calcPay);
 $("#p-quick").addEventListener("click", e=>{
   const b = e.target.closest(".chip"); if(!b) return;
@@ -1284,6 +1353,45 @@ $("#pform").addEventListener("submit", e=>{
   savePay({...o, abonos, pagado: abonado({abonos}) >= tot});
   $("#pdlg").close();
 });
+
+/* ---------- descuento en los formularios (café: prefijo "f", accesorios: "a") ---------- */
+function readDesc(p){
+  const v = +$(`#${p}-desc`).value || 0;
+  const t = document.querySelector(`.desc[data-p="${p}"] .chip[aria-pressed="true"]`).dataset.t;
+  return v > 0 ? {tipo:t, valor: t==="pct" ? Math.round(v*10)/10 : Math.round(v)} : null;
+}
+function setDesc(p, d){
+  $(`#${p}-desc`).value = d && +d.valor > 0 ? d.valor : "";
+  document.querySelectorAll(`.desc[data-p="${p}"] .chip`).forEach(b=>b.setAttribute("aria-pressed", b.dataset.t===((d && d.tipo)||"pct")));
+}
+// muestra la cuenta del descuento bajo el campo y devuelve el total ya descontado
+function syncDesc(p, sub){
+  const d = readDesc(p), m = descMonto(d, sub), s = $(`#${p}-desc-s`);
+  const over = d && (d.tipo==="pct" ? d.valor > 100 : d.valor > sub);
+  s.textContent = !d ? "" : over ? `El descuento es mayor que el pedido: queda en ${money(sub-m)}`
+    : `${money(sub)} − ${money(m)} de descuento = ${money(sub-m)}`;
+  s.classList.toggle("over", !!over);
+  document.querySelectorAll(`.desc-quick[data-p="${p}"] .chip`).forEach(b=>b.setAttribute("aria-pressed", !!d && d.tipo==="pct" && d.valor===+b.dataset.v));
+  return sub - m;
+}
+// null borra el descuento; si la base aún no tiene la columna (pedido sin "descuento") y no hay descuento, no se envía
+const formDesc = (p, ed) => readDesc(p) || (ed && ed.descuento !== undefined ? null : undefined);
+// si los abonos ya cubren el total (p. ej. tras un descuento), el pedido queda pagado
+const settle = o => (!o.pagado && abonado(o) > 0 && abonado(o) >= total(o)) ? {...o, pagado:true} : o;
+const recalcForm = p => p==="f" ? calcTotal() : calcATotal();
+document.querySelectorAll(".desc").forEach(box=>{
+  const p = box.dataset.p;
+  box.addEventListener("click", e=>{
+    const b = e.target.closest(".chip"); if(!b) return;
+    box.querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed", x===b)); recalcForm(p);
+  });
+  box.querySelector("input").addEventListener("input", ()=>recalcForm(p));
+});
+document.querySelectorAll(".desc-quick").forEach(q=>q.addEventListener("click", e=>{
+  const b = e.target.closest(".chip"); if(!b) return;
+  const p = q.dataset.p, on = b.getAttribute("aria-pressed")==="true";
+  setDesc(p, on ? null : {tipo:"pct", valor:+b.dataset.v}); recalcForm(p);   // tocar el mismo atajo lo quita
+}));
 
 /* ---------- form ---------- */
 let lineSeq = 0;
@@ -1347,7 +1455,7 @@ function readLines(){
 function calcTotal(){
   const ls = readLines();
   const g = ls.reduce((a,i)=>a+i.cant*gramsOf(i.tam),0);
-  $("#ftotal").textContent = money(ls.reduce((a,i)=>a+i.cant*i.precio,0));
+  $("#ftotal").textContent = money(syncDesc("f", ls.reduce((a,i)=>a+i.cant*i.precio,0)));
   $("#fkg").textContent = g ? `Total · ${kg(g)} kg` : "Total";
 }
 
@@ -1457,6 +1565,7 @@ function openForm(id){
   $("#f-fecha").value = o.fecha||"";
   $("#f-notas").value = o.notas||"";
   $("#f-pagado").checked = !!o.pagado;
+  setDesc("f", o.descuento);
   $("#f-pagado-s").textContent = pagadoHint(o);
   $("#lines").innerHTML = (o.items&&o.items.length?o.items:[{}]).map(lineHTML).join("");
   $("#fdel").hidden = !editing;
@@ -1489,11 +1598,12 @@ $("#form").addEventListener("submit",e=>{
     fecha: $("#f-fecha").value,
     notas: $("#f-notas").value.trim(),
     pagado: $("#f-pagado").checked,
+    descuento: formDesc("f", editing),
     items,
     estado: editing ? editing.estado : "nuevo",
     creado: editing ? editing.creado : new Date().toISOString()
   };
-  persist(o);
+  persist(settle(o));
   $("#dlg").close();
 });
 
@@ -1511,7 +1621,7 @@ const DEF_MARGIN = 30;
 const priceFor = (c,m) => c>0 && m>=0 && m<100 ? Math.ceil(c/(1-m/100)/100)*100 : 0;
 const marginFor = (c,p) => p>0 ? Math.round((p-c)/p*1000)/10 : 0;
 const pct = n => n.toLocaleString("es-CO",{maximumFractionDigits:1}) + " %";
-const accSale = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(+i.precio||0),0);
+const accSale = o => total(o);   // venta con descuento (la ganancia también lo descuenta)
 const dueA = o => saldoDe(o, accSale(o));
 const accCost = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(+i.costo||0),0);
 const keyOf = p => (p||"").trim().toLowerCase();
@@ -1580,7 +1690,7 @@ function renderAcc(){
 }
 
 function accItemsHTML(o){
-  return `<ul class="items">${(o.items||[]).map(i=>`<li><span><b>${esc(i.cant)}</b> · ${esc(i.prod)}</span><span class="mol">${esc(i.prov||"")}</span></li>`).join("")}</ul>`;
+  return `<ul class="items">${(o.items||[]).map(i=>`<li><span><b>${esc(i.cant)}</b> · ${esc(i.prod)}</span><span class="mol">${esc(i.prov||"")}</span></li>`).join("")}${descLi(o)}</ul>`;
 }
 function profitHTML(o){
   const c = accCost(o), s = accSale(o), g = s - c;
@@ -1718,7 +1828,7 @@ function calcATotal(){
     c.style.flex = i.costo; w.style.flex = Math.max(0,g);
     l.querySelectorAll(".mpre .chip").forEach(b=>b.setAttribute("aria-pressed", +b.dataset.m===i.margen));
   });
-  const venta = ls.reduce((a,i)=>a+i.cant*i.precio,0), gan = venta - ls.reduce((a,i)=>a+i.cant*i.costo,0);
+  const venta = syncDesc("a", ls.reduce((a,i)=>a+i.cant*i.precio,0)), gan = venta - ls.reduce((a,i)=>a+i.cant*i.costo,0);
   $("#atotal").textContent = money(venta);
   $("#again").textContent = venta ? `Total · ganas ${money(gan)}` : "Total";
 }
@@ -1768,6 +1878,7 @@ function openAccForm(id, seed){
   $("#a-fecha").value = o.fecha||"";
   $("#a-notas").value = o.notas||"";
   $("#a-pagado").checked = !!o.pagado;
+  setDesc("a", o.descuento);
   $("#a-pagado-s").textContent = pagadoHint(o);
   $("#alines").innerHTML = (o.items&&o.items.length ? o.items : [seed||{}]).map(alineHTML).join("");
   $("#a-reorder-sec").hidden = !!accEditing || !lastCatalog.length;
@@ -1802,7 +1913,7 @@ $("#aform").addEventListener("submit",e=>{
   e.preventDefault();
   const items = readALines().filter(i=>i.prod);
   if(!items.length){ $("#alines").innerHTML = alineHTML(); return; }
-  persistAcc({
+  persistAcc(settle({
     ...(accEditing||{}),
     id: accEditing ? accEditing.id : uid(),
     cliente: $("#a-cliente").value.trim(),
@@ -1810,10 +1921,11 @@ $("#aform").addEventListener("submit",e=>{
     fecha: $("#a-fecha").value,
     notas: $("#a-notas").value.trim(),
     pagado: $("#a-pagado").checked,
+    descuento: formDesc("a", accEditing),
     items,
     estado: accEditing ? accEditing.estado : "por_pedir",
     creado: accEditing ? accEditing.creado : new Date().toISOString()
-  });
+  }));
   $("#adlg").close();
 });
 

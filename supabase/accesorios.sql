@@ -2,6 +2,7 @@
 -- Córrelo en Supabase → SQL Editor. Se puede volver a correr sin dañar nada.
 -- Cada elemento de "items" guarda: prod, cat, prov, cant, costo, margen, precio.
 
+-- (Si la tabla ya existía, descuentos.sql le agrega la columna de descuento.)
 create table if not exists public.accesorios (
   id                uuid primary key,
   cliente           text not null default '',
@@ -13,6 +14,7 @@ create table if not exists public.accesorios (
                     check (estado in ('por_pedir','pedido','recibido','entregado','anulado')),
   items             jsonb not null default '[]'::jsonb,
   abonos            jsonb not null default '[]'::jsonb,   -- pagos parciales [{fecha, valor}]
+  descuento         jsonb,                                -- {"tipo":"pct"|"valor","valor":n} o null
   creado            timestamptz not null default now(),
   ultimo_cambio_por text
 );
