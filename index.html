@@ -196,7 +196,7 @@ dialog{border:0;border-radius:24px;padding:0;width:min(560px,calc(100% - 20px));
 dialog::backdrop{background:rgba(20,12,8,.55)}
 @media (max-width:600px){dialog{width:100%;max-width:100%;height:100%;max-height:100%;margin:0;border-radius:0}}
 form{padding:20px 18px}
-#form,#aform,#tform{padding:0;display:flex;flex-direction:column;gap:14px;min-height:100%}
+#form,#aform,#tform,#pform{padding:0;display:flex;flex-direction:column;gap:14px;min-height:100%}
 .dhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 16px 0}
 .dhead h2{font:400 1.6rem "Young Serif",Georgia,serif;margin:0}
 .dbody{padding:0 16px;display:flex;flex-direction:column;gap:14px}
@@ -273,6 +273,14 @@ textarea{min-height:76px;resize:vertical}
 .fit:empty{display:none}
 .fit.over{color:var(--ember)}
 .showout{width:100%}
+
+/* ---------- abonos ---------- */
+.abono{font-size:.78rem;font-weight:600;color:var(--muted);white-space:nowrap}
+#p-cuenta li:last-child{font-weight:800}
+#p-hist li{align-items:center}
+#p-hist .del{min-height:36px;min-width:36px;padding:0;border:0;background:transparent;color:var(--muted);font-size:1.3rem;line-height:1;cursor:pointer;border-radius:10px}
+#p-hist .del:hover{color:var(--ember)}
+#p-hist .when{color:var(--muted);font-size:.88rem}
 .tcurve{--c-bt:var(--ember);--c-et:var(--green);margin:6px 0 4px}
 .tcurve .legend{margin-top:4px}
 .tcurve .legend i.dash{width:14px;height:0;border-radius:0;border-top:2px dashed var(--muted)}
@@ -429,7 +437,7 @@ textarea{min-height:76px;resize:vertical}
         <h3>Detalles</h3>
         <label for="f-notas">Notas</label>
         <textarea id="f-notas" placeholder="Dirección, punto de tueste, recoge en persona…"></textarea>
-        <label class="check"><span><b>Ya pagó</b><small>Si no, queda en «Por cobrar»</small></span><input type="checkbox" id="f-pagado" role="switch"></label>
+        <label class="check"><span><b>Ya pagó</b><small id="f-pagado-s">Si no, queda en «Por cobrar»</small></span><input type="checkbox" id="f-pagado" role="switch"></label>
       </section>
     </div>
     <div class="danger">
@@ -474,7 +482,7 @@ textarea{min-height:76px;resize:vertical}
         <h3>Detalles</h3>
         <label for="a-notas">Notas</label>
         <textarea id="a-notas" placeholder="Color, referencia, cuándo llega del proveedor…"></textarea>
-        <label class="check"><span><b>Ya pagó</b><small>Si no, queda en «Por cobrar»</small></span><input type="checkbox" id="a-pagado" role="switch"></label>
+        <label class="check"><span><b>Ya pagó</b><small id="a-pagado-s">Si no, queda en «Por cobrar»</small></span><input type="checkbox" id="a-pagado" role="switch"></label>
       </section>
     </div>
     <div class="danger">
@@ -532,6 +540,39 @@ textarea{min-height:76px;resize:vertical}
     </div>
   </form>
 </dialog>
+<dialog id="pdlg">
+  <form id="pform" method="dialog">
+    <div class="dhead">
+      <h2 id="ptitle">Cobrar</h2>
+      <button type="button" class="btn icon ghost" id="pcancel" aria-label="Cancelar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="dbody">
+      <section class="sec">
+        <h3>Cuenta</h3>
+        <ul class="items" id="p-cuenta"></ul>
+      </section>
+      <section class="sec">
+        <h3>Pago recibido</h3>
+        <label for="p-valor">Valor (pesos)</label>
+        <input id="p-valor" type="number" min="0" step="1" inputmode="numeric">
+        <div class="quick" id="p-quick" aria-label="Valores rápidos"></div>
+        <p class="fit" id="p-fit"></p>
+        <label for="p-fecha">Fecha del pago</label>
+        <input id="p-fecha" type="date" required>
+      </section>
+      <section class="sec" id="p-hist-sec">
+        <h3>Abonos anteriores</h3>
+        <ul class="items" id="p-hist"></ul>
+      </section>
+    </div>
+    <div class="formfoot">
+      <div class="ftot"><span class="k">Queda debiendo</span><span class="formtotal" id="ptotal">$0</span></div>
+      <button type="submit" class="btn primary" id="psave">Guardar pago</button>
+    </div>
+  </form>
+</dialog>
 <datalist id="dl-origen"></datalist>
 <datalist id="dl-clientes"></datalist>
 <datalist id="dl-productos"></datalist>
@@ -575,6 +616,14 @@ const total = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(+i.precio||0),0);
 const gramsOf = t => { if(SIZES[t]) return SIZES[t];
   const m = /([\d.,]+)\s*(kg|g)\b/i.exec(t||""); return m ? Math.round(parseFloat(m[1].replace(",","."))*(m[2].toLowerCase()==="kg"?1000:1)) : 0; };
 const grams = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*gramsOf(i.tam),0);
+// abonos: pagos parciales [{fecha, valor}]; "pagado" queda en true cuando completan el total
+const abonado = o => (o.abonos||[]).reduce((a,p)=>a+(+p.valor||0),0);
+const saldoDe = (o, tot) => o.pagado ? 0 : Math.max(0, tot - abonado(o));
+const dueC = o => saldoDe(o, total(o));
+const pagadoHint = o => abonado(o) > 0 ? `Lleva ${money(abonado(o))} en abonos. Los abonos se registran con «Cobrar»` : "Si no, queda en «Por cobrar»";
+const paidBadge = (o, tot) => o.pagado ? `<span class="paid yes">Pagado</span>`
+  : abonado(o) > 0 ? `<span class="paid no">Debe ${money(saldoDe(o, tot))}</span><span class="abono">Abonó ${money(abonado(o))}</span>`
+  : `<span class="paid no">Debe</span>`;
 
 let orders = [], filter = "activos", editing = null, db = null;
 let accs = [], accFilter = "activos", accEditing = null, view = "hoy";
@@ -590,8 +639,10 @@ const SUPABASE_ANON_KEY = "sb_publishable_CATyhK3BlNjLvEDoQXWXbw_oxcPn8GU";
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const toRow = o => ({id:o.id, cliente:o.cliente, tel:o.tel||"", fecha:o.fecha||null, notas:o.notas||"",
-  pagado:!!o.pagado, estado:o.estado, items:o.items, creado:o.creado,
+  pagado:!!o.pagado, estado:o.estado, items:o.items, creado:o.creado, ...abonosRow(o),
   ultimo_cambio_via:"app", ultimo_cambio_por:me});
+// solo se envía si el pedido trae abonos: así la app sigue guardando aunque aún no se haya corrido abonos.sql
+const abonosRow = o => Array.isArray(o.abonos) ? {abonos:o.abonos} : {};
 let me = null;
 const fromRow = r => ({...r, fecha:r.fecha||"", tel:r.tel||"", notas:r.notas||""});
 function flash(msg){ $("#sync").textContent = msg; }
@@ -620,7 +671,7 @@ async function removeOrder(id){
 /* accesorios e insumos: tabla aparte para no mezclarse con los kilos por tostar ni con el bot */
 let accErr = "";
 const toAccRow = o => ({id:o.id, cliente:o.cliente||"", tel:o.tel||"", fecha:o.fecha||null, notas:o.notas||"",
-  pagado:!!o.pagado, estado:o.estado, items:o.items, creado:o.creado, ultimo_cambio_por:me});
+  pagado:!!o.pagado, estado:o.estado, items:o.items, creado:o.creado, ...abonosRow(o), ultimo_cambio_por:me});
 async function loadAcc(){
   const {data, error} = await sb.from("accesorios").select("*").order("creado",{ascending:false}).limit(1000);
   if(error){ accErr = error.message; render(); return; }
@@ -753,7 +804,7 @@ function supplierText(prov, its){
 function renderHoy(){
   const {start, end, prev} = ranges("mes"), s = stats(start, new Date()), p = stats(prev[0], prev[1]);
   const debenC = orders.filter(o=>!o.pagado && o.estado!=="anulado"), debenA = accs.filter(o=>!o.pagado && o.estado!=="anulado");
-  const debe = debenC.reduce((a,o)=>a+total(o),0) + debenA.reduce((a,o)=>a+accSale(o),0);
+  const debe = debenC.reduce((a,o)=>a+dueC(o),0) + debenA.reduce((a,o)=>a+dueA(o),0);
   $("#st-k1").textContent = "Ventas del mes"; $("#st-k2").textContent = "Te deben";
   $("#st-kg").textContent = money(s.ventas);
   $("#st-kg-s").textContent = delta(s.ventas, p.ventas, "el mes pasado");
@@ -796,8 +847,9 @@ function renderHoy(){
 
   const cobrar = all.filter(o=>!o.pagado && o.estado==="entregado");
   if(cobrar.length){
-    const top = cobrar.sort((a,b)=>(b._t==="cafe"?total(b):accSale(b))-(a._t==="cafe"?total(a):accSale(a))).slice(0,2)
-      .map(o=>`${o.cliente||"Para la tienda"} ${money(o._t==="cafe"?total(o):accSale(o))}`).join(" · ");
+    const due = o => o._t==="cafe" ? dueC(o) : dueA(o);
+    const top = cobrar.sort((a,b)=>due(b)-due(a)).slice(0,2)
+      .map(o=>`${o.cliente||"Para la tienda"} ${money(due(o))}`).join(" · ");
     T.push(task("cash-ic", `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>`,
       `Cobrar ${plural(cobrar.length,"pedido entregado","pedidos entregados")}`, esc(top), go(cobrar.some(o=>o._t==="cafe")?"cafe":"acc","cobrar")));
   }
@@ -857,7 +909,7 @@ function renderCafe(){
   const verde = g/(1-lossNow());
   const tandas = Math.ceil(verde/1000/batchKg());
   const porCobrar = orders.filter(o=>!o.pagado && o.estado!=="anulado");
-  const debe = porCobrar.reduce((a,o)=>a+total(o),0);
+  const debe = porCobrar.reduce((a,o)=>a+dueC(o),0);
 
   $("#st-kg").textContent = kg(g) + " kg";
   $("#st-debe").textContent = money(debe);
@@ -1128,7 +1180,7 @@ function card(o){
       </div>
       <div class="amt">
         <span class="total">${money(total(o))}</span>
-        <span class="paid ${o.pagado?"yes":"no"}">${o.pagado?"Pagado":"Debe"}</span>
+        ${paidBadge(o, total(o))}
       </div>
     </div>
     ${o.origen==="whatsapp"?`<span class="via">vía WhatsApp</span>`:""}
@@ -1138,7 +1190,7 @@ function card(o){
     <div class="stage"><span>${st.label}</span><span class="paso">Paso ${si+1} de ${STAGES.length}</span></div>
     <div class="actions">
       ${st.next?`<button class="btn primary grow" onclick="advance('${o.id}')">${st.next}</button>`:""}
-      ${!o.pagado?`<button class="btn ${st.next?"":"grow"}" onclick="markPaid('${o.id}')">Marcar pagado</button>`:""}
+      ${!o.pagado?`<button class="btn ${st.next?"":"grow"}" onclick="openPay('cafe','${o.id}')">Cobrar</button>`:""}
       <span class="icons">
         ${wa?`<a class="btn icon wa" href="${wa}" target="_blank" rel="noopener" aria-label="Escribir a ${esc(o.cliente)} por WhatsApp" title="WhatsApp">${ICON_WA}</a>`:""}
         <button class="btn icon" onclick="openForm('${o.id}')" aria-label="Editar pedido de ${esc(o.cliente)}" title="Editar">${ICON_EDIT}</button>
@@ -1169,9 +1221,69 @@ function advance(id){
   const i = STAGES.findIndex(s=>s.k===o.estado);
   if(i<STAGES.length-1) persist({...o, estado:STAGES[i+1].k});
 }
-function markPaid(id){
-  const o = orders.find(x=>x.id===id); if(o) persist({...o, pagado:true});
+
+/* ---------- cobrar: pago completo o abono (sirve para café y accesorios) ---------- */
+let payCtx = null;
+const payOrder = () => payCtx && (payCtx.kind==="cafe" ? orders : accs).find(x=>x.id===payCtx.id);
+const payTotal = o => payCtx.kind==="cafe" ? total(o) : accSale(o);
+const fmtDay = d => new Date(d+"T12:00").toLocaleDateString("es-CO",{weekday:"short",day:"numeric",month:"short"});
+function openPay(kind, id){
+  payCtx = {kind, id};
+  const o = payOrder(); if(!o) return;
+  $("#ptitle").textContent = `Cobrar a ${o.cliente||"la tienda"}`;
+  $("#p-valor").value = Math.max(0, payTotal(o) - abonado(o)) || "";
+  $("#p-fecha").value = today();
+  renderPay();
+  $("#pdlg").showModal();
 }
+function renderPay(){
+  const o = payOrder(); if(!o){ $("#pdlg").close(); return; }
+  const tot = payTotal(o), ab = abonado(o), s = Math.max(0, tot-ab);
+  $("#p-cuenta").innerHTML = `<li><span>Total del pedido</span><span>${money(tot)}</span></li>`
+    + (ab ? `<li><span>Ya abonó</span><span>${money(ab)}</span></li>` : "")
+    + `<li><span>Saldo</span><span>${money(s)}</span></li>`;
+  const half = Math.round(s/2/100)*100;
+  $("#p-quick").innerHTML = s ? [[s, `Todo el saldo · ${money(s)}`], ...(half>0 && half<s ? [[half, `La mitad · ${money(half)}`]] : [])]
+    .map(([v,l])=>`<button type="button" class="chip" data-v="${v}">${l}</button>`).join("") : "";
+  const hist = (o.abonos||[]).map((p,i)=>({...p, i})).sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||""));
+  $("#p-hist-sec").hidden = !hist.length;
+  $("#p-hist").innerHTML = hist.map(p=>`<li><span class="when">${esc(p.fecha ? fmtDay(p.fecha) : "Sin fecha")}</span><span>${money(p.valor)}
+      <button type="button" class="del" data-i="${p.i}" aria-label="Borrar abono de ${money(p.valor)}" title="Borrar abono">×</button></span></li>`).join("");
+  calcPay();
+}
+function calcPay(){
+  const o = payOrder(); if(!o) return;
+  const s = Math.max(0, payTotal(o) - abonado(o)), v = Math.round(+$("#p-valor").value || 0);
+  $("#ptotal").textContent = money(Math.max(0, s-v));
+  $("#psave").textContent = !s || (v && v >= s) ? "Marcar pagado" : "Guardar abono";
+  $("#p-fit").textContent = v > s ? `Recibiste ${money(v-s)} de más: queda pagado y el pago se guarda por ${money(s)}` : "";
+  document.querySelectorAll("#p-quick .chip").forEach(c=>c.setAttribute("aria-pressed", +c.dataset.v===v));
+}
+function savePay(o){ payCtx.kind==="cafe" ? persist(o) : persistAcc(o); }
+$("#p-valor").addEventListener("input", calcPay);
+$("#p-quick").addEventListener("click", e=>{
+  const b = e.target.closest(".chip"); if(!b) return;
+  $("#p-valor").value = b.dataset.v; calcPay();
+});
+$("#p-hist").addEventListener("click", e=>{
+  const b = e.target.closest(".del"), o = payOrder(); if(!b || !o) return;
+  const p = o.abonos[+b.dataset.i];
+  if(!confirm(`¿Borrar el abono de ${money(p.valor)}${p.fecha?` del ${fmtDay(p.fecha)}`:""}?`)) return;
+  const abonos = o.abonos.filter((_,i)=>i!==+b.dataset.i);
+  savePay({...o, abonos, pagado: abonos.reduce((a,x)=>a+(+x.valor||0),0) >= payTotal(o)});
+  renderPay();
+});
+$("#pcancel").onclick = ()=>$("#pdlg").close();
+$("#pform").addEventListener("submit", e=>{
+  e.preventDefault();
+  const o = payOrder(); if(!o) return;
+  const tot = payTotal(o), s = Math.max(0, tot - abonado(o));
+  const v = Math.min(Math.round(+$("#p-valor").value || 0), s);
+  if(v <= 0){ if(!s){ savePay({...o, pagado:true}); $("#pdlg").close(); } else $("#p-valor").focus(); return; }
+  const abonos = [...(o.abonos||[]), {fecha: $("#p-fecha").value || today(), valor: v}];
+  savePay({...o, abonos, pagado: abonado({abonos}) >= tot});
+  $("#pdlg").close();
+});
 
 /* ---------- form ---------- */
 let lineSeq = 0;
@@ -1345,6 +1457,7 @@ function openForm(id){
   $("#f-fecha").value = o.fecha||"";
   $("#f-notas").value = o.notas||"";
   $("#f-pagado").checked = !!o.pagado;
+  $("#f-pagado-s").textContent = pagadoHint(o);
   $("#lines").innerHTML = (o.items&&o.items.length?o.items:[{}]).map(lineHTML).join("");
   $("#fdel").hidden = !editing;
   $("#fvoid").hidden = !editing;
@@ -1399,6 +1512,7 @@ const priceFor = (c,m) => c>0 && m>=0 && m<100 ? Math.ceil(c/(1-m/100)/100)*100 
 const marginFor = (c,p) => p>0 ? Math.round((p-c)/p*1000)/10 : 0;
 const pct = n => n.toLocaleString("es-CO",{maximumFractionDigits:1}) + " %";
 const accSale = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(+i.precio||0),0);
+const dueA = o => saldoDe(o, accSale(o));
 const accCost = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(+i.costo||0),0);
 const keyOf = p => (p||"").trim().toLowerCase();
 
@@ -1496,7 +1610,7 @@ function accCard(o){
       </div>
       <div class="amt">
         <span class="total">${money(accSale(o))}</span>
-        <span class="paid ${o.pagado?"yes":"no"}">${o.pagado?"Pagado":"Debe"}</span>
+        ${paidBadge(o, accSale(o))}
       </div>
     </div>
     ${accItemsHTML(o)}
@@ -1506,7 +1620,7 @@ function accCard(o){
     <div class="stage"><span>${st.label}</span><span class="paso">Paso ${si+1} de ${ACC_STAGES.length}</span></div>
     <div class="actions">
       ${st.next?`<button class="btn primary grow" onclick="accAdvance('${o.id}')">${st.next}</button>`:""}
-      ${!o.pagado?`<button class="btn ${st.next?"":"grow"}" onclick="accPaid('${o.id}')">Marcar pagado</button>`:""}
+      ${!o.pagado?`<button class="btn ${st.next?"":"grow"}" onclick="openPay('acc','${o.id}')">Cobrar</button>`:""}
       <span class="icons">
         ${wa?`<a class="btn icon wa" href="${wa}" target="_blank" rel="noopener" aria-label="Escribir a ${esc(name)} por WhatsApp" title="WhatsApp">${ICON_WA}</a>`:""}
         <button class="btn icon" onclick="openAccForm('${o.id}')" aria-label="Editar pedido de ${esc(name)}" title="Editar">${ICON_EDIT}</button>
@@ -1543,7 +1657,6 @@ function accAdvance(id){
   const i = ACC_STAGES.findIndex(s=>s.k===o.estado);
   if(i<ACC_STAGES.length-1) persistAcc({...o, estado:ACC_STAGES[i+1].k});
 }
-function accPaid(id){ const o = accs.find(x=>x.id===id); if(o) persistAcc({...o, pagado:true}); }
 function accRestore(id){ const o = accs.find(x=>x.id===id); if(o) persistAcc({...o, estado:"por_pedir"}); }
 
 let alineSeq = 0;
@@ -1655,6 +1768,7 @@ function openAccForm(id, seed){
   $("#a-fecha").value = o.fecha||"";
   $("#a-notas").value = o.notas||"";
   $("#a-pagado").checked = !!o.pagado;
+  $("#a-pagado-s").textContent = pagadoHint(o);
   $("#alines").innerHTML = (o.items&&o.items.length ? o.items : [seed||{}]).map(alineHTML).join("");
   $("#a-reorder-sec").hidden = !!accEditing || !lastCatalog.length;
   $("#a-reorder").innerHTML = lastCatalog.slice(0,6).map((c,i)=>`<button type="button" class="chip" data-i="${i}">${esc(c.prod)}</button>`).join("");
@@ -1742,7 +1856,7 @@ function renderMetrics(){
   const P = PERIODS[period], {start, end, prev} = ranges(period);
   const s = stats(start, end), p = stats(prev[0], prev[1]);
   const debenC = orders.filter(o=>!o.pagado && o.estado!=="anulado"), debenA = accs.filter(o=>!o.pagado && o.estado!=="anulado");
-  const debe = debenC.reduce((a,o)=>a+total(o),0) + debenA.reduce((a,o)=>a+accSale(o),0), nd = debenC.length + debenA.length;
+  const debe = debenC.reduce((a,o)=>a+dueC(o),0) + debenA.reduce((a,o)=>a+dueA(o),0), nd = debenC.length + debenA.length;
   $("#st-k1").textContent = "Ventas"; $("#st-k2").textContent = "Te deben";
   $("#st-kg").textContent = money(s.ventas);
   $("#st-kg-s").textContent = s.ventas ? `Café ${compact(s.vc)} · accesorios ${compact(s.va)}` : "Sin ventas en este período";
