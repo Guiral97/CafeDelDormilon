@@ -87,6 +87,38 @@ function Get-Number($v) {
   if ([double]::TryParse(($v -replace "'", ''), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { return $d }
   return $null
 }
+function Get-NumList([string]$t, [string]$key) {
+  $v = Get-AlogValue $t $key
+  if (-not $v -or -not $v.StartsWith('[')) { return @() }
+  return @($v.Trim('[', ']') -split ',' | Where-Object { $_.Trim() } | ForEach-Object { Get-Number $_.Trim() })
+}
+# Curva del tueste de CHARGE a DROP, con una muestra cada ~5 s para que pese poco en la app.
+# En Artisan temp1 es ET (aire), temp2 es BT (grano); timeindex = [CHARGE, DRY, FCs, FCe, SCs, SCe, DROP, COOL].
+function Get-Curve([string]$t) {
+  $tx = Get-NumList $t 'timex'; $et = Get-NumList $t 'temp1'; $bt = Get-NumList $t 'temp2'; $ti = Get-NumList $t 'timeindex'
+  if ($tx.Count -lt 10 -or $bt.Count -ne $tx.Count -or $et.Count -ne $tx.Count -or $ti.Count -lt 7) { return $null }
+  $ci = [math]::Max(0, [int]$ti[0])
+  $di = [int]$ti[6]; if ($di -le $ci -or $di -ge $tx.Count) { $di = $tx.Count - 1 }
+  $t0 = $tx[$ci]
+  $step = [math]::Max(1, [int][math]::Round(5 / (($tx[$di] - $t0) / ($di - $ci))))
+  $idx = for ($i = $ci; $i -lt $di; $i += $step) { $i }
+  $idx = @($idx) + $di
+  $temp = { param($v) if ($null -eq $v -or $v -lt 0) { $null } else { [math]::Round($v, 1) } }
+  $ev = [ordered]@{}
+  $tp = Get-Number (Get-AlogValue $t 'TP_time'); if ($tp -gt 0) { $ev.tp = [math]::Round($tp) }
+  foreach ($e in @(@('dry', 1), @('fcs', 2), @('fce', 3), @('scs', 4))) {
+    $i = [int]$ti[$e[1]]; if ($i -gt $ci -and $i -lt $tx.Count) { $ev[$e[0]] = [math]::Round($tx[$i] - $t0) }
+  }
+  $ev.drop = [math]::Round($tx[$di] - $t0)
+  $mode = ConvertFrom-PyString (Get-AlogValue $t 'mode')
+  return [ordered]@{
+    u  = $(if ($mode -eq 'F') { 'F' } else { 'C' })
+    t  = @($idx | ForEach-Object { [math]::Round($tx[$_] - $t0) })
+    bt = @($idx | ForEach-Object { & $temp $bt[$_] })
+    et = @($idx | ForEach-Object { & $temp $et[$_] })
+    ev = $ev
+  }
+}
 function Read-Alog([IO.FileInfo]$file) {
   $t = Get-Content $file.FullName -Raw -Encoding UTF8
   $uuid  = ConvertFrom-PyString (Get-AlogValue $t 'roastUUID')
@@ -125,6 +157,7 @@ function Read-Alog([IO.FileInfo]$file) {
     duracion_s = [math]::Round($drop)
     origen     = ConvertFrom-PyString (Get-AlogValue $t 'beans')
     notas      = ConvertFrom-PyString (Get-AlogValue $t 'roastingnotes')
+    curva      = Get-Curve $t
   }
 }
 
@@ -142,11 +175,19 @@ function Get-Token($cfg) {
 }
 function Send-Rows($cfg, $token, $rows) {
   for ($i = 0; $i -lt $rows.Count; $i += 50) {
-    $chunk = @($rows[$i..([math]::Min($i + 49, $rows.Count - 1))] | Select-Object id, archivo, tostado_en, fecha, lote, titulo, verde_g, tostado_g, duracion_s, origen, notas,
+    $chunk = @($rows[$i..([math]::Min($i + 49, $rows.Count - 1))] | Select-Object id, archivo, tostado_en, fecha, lote, titulo, verde_g, tostado_g, duracion_s, origen, notas, curva,
       @{ n = 'ultimo_cambio_por'; e = { 'artisan-sync' } })
-    $json = ConvertTo-Json -InputObject $chunk -Depth 3 -Compress
+    $json = ConvertTo-Json -InputObject $chunk -Depth 6 -Compress
     Invoke-RestMethod -Method Post -Uri "$($cfg.supabaseUrl)/rest/v1/tostiones?on_conflict=id" `
       -Headers @{ apikey = $cfg.anonKey; Authorization = "Bearer $token"; Prefer = 'resolution=ignore-duplicates,return=minimal' } `
+      -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) | Out-Null
+  }
+  # Tandas que ya estaban en la app sin curva: solo se les llena la curva, nada más (curva=is.null)
+  foreach ($r in $rows) {
+    if (-not $r.curva) { continue }
+    $json = ConvertTo-Json -InputObject @{ curva = $r.curva } -Depth 6 -Compress
+    Invoke-RestMethod -Method Patch -Uri "$($cfg.supabaseUrl)/rest/v1/tostiones?id=eq.$($r.id)&curva=is.null" `
+      -Headers @{ apikey = $cfg.anonKey; Authorization = "Bearer $token"; Prefer = 'return=minimal' } `
       -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) | Out-Null
   }
 }
@@ -176,7 +217,7 @@ function Invoke-Sync([switch]$All, [switch]$DryRun) {
   }
 
   if ($DryRun) {
-    $rows | Format-Table @{n='Tanda';e={'#' + $_.lote}}, fecha, titulo, @{n='Verde (g)';e={$_.verde_g}}, @{n='Tostado (g)';e={ if ($_.tostado_g) { $_.tostado_g } else { '-' } }}, @{n='Min';e={ '{0}:{1:00}' -f [math]::Floor($_.duracion_s/60), ($_.duracion_s % 60) }}, origen, archivo -AutoSize | Out-String -Width 220 | Write-Host
+    $rows | Format-Table @{n='Tanda';e={'#' + $_.lote}}, fecha, titulo, @{n='Verde (g)';e={$_.verde_g}}, @{n='Tostado (g)';e={ if ($_.tostado_g) { $_.tostado_g } else { '-' } }}, @{n='Min';e={ '{0}:{1:00}' -f [math]::Floor($_.duracion_s/60), ($_.duracion_s % 60) }}, @{n='Curva';e={ if ($_.curva) { "$($_.curva.t.Count) puntos" } else { '-' } }}, origen, archivo -AutoSize | Out-String -Width 220 | Write-Host
     Write-Log ("Prueba: {0} tandas para subir, {1} omitidas (pruebas o sin descarga). No se envió nada." -f $rows.Count, $skipped)
     return
   }

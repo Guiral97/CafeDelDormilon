@@ -273,6 +273,12 @@ textarea{min-height:76px;resize:vertical}
 .fit:empty{display:none}
 .fit.over{color:var(--ember)}
 .showout{width:100%}
+.tcurve{--c-bt:var(--ember);--c-et:var(--green);margin:6px 0 4px}
+.tcurve .legend{margin-top:4px}
+.tcurve .legend i.dash{width:14px;height:0;border-radius:0;border-top:2px dashed var(--muted)}
+.tcurve .chart text.ev{font-size:10px;fill:var(--ink)}
+.tcurve #t-curve-sum{margin:6px 0 0}
+.tcurve #t-curve-sum:empty{display:none}
 
 /* ---------- entrar ---------- */
 .login{max-width:440px;min-height:100vh;min-height:100dvh;margin:0 auto;padding:10vh 24px 32px;display:flex;flex-direction:column;justify-content:space-between;gap:40px;color:var(--band-ink)}
@@ -493,6 +499,11 @@ textarea{min-height:76px;resize:vertical}
       <section class="sec">
         <h3>Tueste</h3>
         <p class="meta" id="t-info"></p>
+        <div class="tcurve" id="t-curve-box">
+          <div class="legend"><span><i style="background:var(--c-bt)"></i>Grano (BT)</span><span><i style="background:var(--c-et)"></i>Aire (ET)</span><span><i class="dash"></i>Subida por minuto</span></div>
+          <div class="chart" id="t-curve"></div>
+          <p class="meta" id="t-curve-sum"></p>
+        </div>
         <label for="t-tostado">Peso del café tostado (gramos)</label>
         <input id="t-tostado" type="number" min="0" step="1" inputmode="numeric">
         <p class="fit" id="t-merma"></p>
@@ -649,7 +660,8 @@ function subscribeAcc(){
 const fromTost = r => ({...r, titulo:r.titulo||"", origen:r.origen||"", notas:r.notas||"", pedidos:r.pedidos||[]});
 const byRoast = (a,b) => (b.tostado_en||"").localeCompare(a.tostado_en||"");
 async function loadTost(){
-  const {data, error} = await sb.from("tostiones").select("*").order("tostado_en",{ascending:false}).limit(1000);
+  // sin la curva: pesa ~2,5 KB por tanda y solo se pide al abrir la tanda (loadCurve)
+  const {data, error} = await sb.from("tostiones").select("id,archivo,tostado_en,fecha,lote,titulo,verde_g,tostado_g,duracion_s,origen,notas,pedidos,estado,creado,ultimo_cambio_por").order("tostado_en",{ascending:false}).limit(1000);
   if(error) return; // la tabla aún no existe: la app sigue igual, sin la pestaña de tuestes
   tosts = data.map(fromTost); tostReady = true; $("#tab-tuestes").hidden = false; render();
   sb.channel("tostiones-live")
@@ -972,7 +984,93 @@ function openTost(id){
   $("#t-notas").value = t.notas;
   calcTost();
   $("#tdlg").showModal();
+  showCurve(t);
 }
+
+/* curva del tueste (la trae el sincronizador desde el .alog) */
+async function showCurve(t){
+  const box = $("#t-curve-box"), el = $("#t-curve");
+  box.hidden = false; $("#t-curve-sum").textContent = "";
+  if(t.curva===undefined){
+    el.innerHTML = `<p class="rank-empty">Cargando la curva…</p>`;
+    const {data, error} = await sb.from("tostiones").select("curva").eq("id", t.id).maybeSingle();
+    if(error){ el.innerHTML = `<p class="rank-empty">No se pudo cargar la curva.</p>`; return; }
+    t.curva = data ? data.curva : null;
+    const i = tosts.findIndex(x=>x.id===t.id); if(i>=0) tosts[i].curva = t.curva;
+  }
+  if(tEditing!==t || !$("#tdlg").open) return;
+  if(!t.curva || !(t.curva.t||[]).length){ box.hidden = true; return; }
+  drawCurve();
+}
+const mmss = s => `${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,"0")}`;
+// subida del grano (°/min) en ventanas de 30 s; antes del punto de retorno no dice nada útil
+function rorOf(c){
+  const from = (c.ev && c.ev.tp) || 0;
+  const raw = c.t.map((s,i)=>{
+    if(s < from+30 || c.bt[i]==null) return null;
+    let j = i; while(j>0 && s-c.t[j] < 30) j--;
+    return c.bt[j]==null || s===c.t[j] ? null : (c.bt[i]-c.bt[j]) / (s-c.t[j]) * 60;
+  });
+  // suaviza el ruido de la sonda con un promedio de 5 muestras
+  return raw.map((v,i)=>{ if(v==null) return null;
+    const w = raw.slice(Math.max(0,i-2), i+3).filter(n=>n!=null); return w.reduce((a,n)=>a+n,0)/w.length; });
+}
+function drawCurve(){
+  const t = tEditing, c = t && t.curva, el = $("#t-curve");
+  if(!c || !el.isConnected) return;
+  const u = "°" + (c.u||"C"), ror = rorOf(c), ev = c.ev||{};
+  const W = Math.max(280, el.clientWidth), H = 230, L = 34, R = 30, T = 16, B = 22, iw = W-L-R, ih = H-T-B;
+  const temps = [...c.bt, ...c.et].filter(v=>v!=null);
+  const lo = Math.floor(Math.min(...temps)/50)*50, hi = Math.ceil(Math.max(...temps)/50)*50 || lo+50;
+  const rv = ror.filter(v=>v!=null), rhi = Math.max(10, Math.ceil(Math.max(0, ...rv)/10)*10);
+  const end = Math.max(ev.drop||0, c.t[c.t.length-1]) || 1;
+  const x = s => L + s/end*iw, y = v => T + ih - (v-lo)/(hi-lo)*ih, yr = v => T + ih - Math.max(0,v)/rhi*ih;
+  const line = (vals, fy) => { let d = "", pen = false;
+    vals.forEach((v,i)=>{ if(v==null){ pen = false; return; } d += `${pen?"L":"M"}${x(c.t[i]).toFixed(1)},${fy(v).toFixed(1)}`; pen = true; });
+    return d; };
+  let g = "";
+  for(let v = lo; v <= hi; v += 50){ const yy = y(v);
+    g += `<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"${v>lo?` stroke-dasharray="2 3"`:""}/><text x="${L-6}" y="${yy+4}" text-anchor="end">${v}°</text>`; }
+  [0, rhi/2, rhi].forEach(v=> g += `<text x="${W-R+6}" y="${yr(v)+4}">${v}</text>`);
+  const stepMin = end > 900 ? 3 : 2;
+  for(let m = 0; m*60 <= end; m += stepMin) g += `<text x="${x(m*60)}" y="${H-6}" text-anchor="middle">${m}${m?"":" min"}</text>`;
+  const EV = [["tp","Retorno"],["dry","Secado"],["fcs","1er crack"],["fce","Fin 1C"],["scs","2º crack"],["drop","Descarga"]];
+  let lastEnd = -1e9, row = 0;
+  EV.forEach(([k,lab])=>{ if(ev[k]==null) return; const xx = x(ev[k]), w = lab.length*5.6;
+    const left = k==="drop" ? xx-w : xx-w/2;
+    row = left < lastEnd+6 ? row+1 : 0;   // si choca con la etiqueta anterior, baja una línea
+    lastEnd = left + w;
+    g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${T+ih}" stroke="var(--muted)" stroke-dasharray="3 3" opacity=".7"/>`
+      + `<text class="ev" x="${xx+(row && k!=="drop"?3:0)}" y="${T-5+row*12}" text-anchor="${k==="drop"?"end":"middle"}">${lab}</text>`; });
+  g += `<path d="${line(ror, yr)}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  g += `<path d="${line(c.et, y)}" fill="none" stroke="var(--c-et)" stroke-width="2" stroke-linejoin="round"/>`;
+  g += `<path d="${line(c.bt, y)}" fill="none" stroke="var(--c-bt)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  g += `<line class="cur" x1="0" x2="0" y1="${T}" y2="${T+ih}" stroke="var(--ink)" opacity=".5" visibility="hidden"/>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Curva del tueste: temperatura del grano y del aire, de la carga a la descarga">${g}</svg><div class="tip" hidden></div>`;
+  const tip = el.querySelector(".tip"), cur = el.querySelector(".cur");
+  const show = e => {
+    const r = el.getBoundingClientRect(), s = ((e.clientX-r.left)*W/r.width - L)/iw*end;
+    if(s < 0 || s > end){ tip.hidden = true; cur.setAttribute("visibility","hidden"); return; }
+    let i = 0; c.t.forEach((v,k)=>{ if(Math.abs(v-s) < Math.abs(c.t[i]-s)) i = k; });
+    const f = v => v==null ? "—" : v.toFixed(1).replace(".",",") + u;
+    tip.innerHTML = `<b>${mmss(c.t[i])} min</b><i style="background:var(--c-bt)"></i>Grano ${f(c.bt[i])}<br><i style="background:var(--c-et)"></i>Aire ${f(c.et[i])}`
+      + (ror[i]!=null ? `<br>Sube ${ror[i].toFixed(1).replace(".",",")}${u}/min` : "");
+    tip.hidden = false; cur.setAttribute("visibility","visible"); cur.setAttribute("x1", x(c.t[i])); cur.setAttribute("x2", x(c.t[i]));
+    const cx = x(c.t[i])*r.width/W, w = tip.offsetWidth;
+    tip.style.left = Math.min(Math.max(0, cx - w/2), el.clientWidth - w) + "px";
+  };
+  el.onpointermove = show; el.onpointerdown = show;
+  el.onpointerleave = ()=>{ tip.hidden = true; cur.setAttribute("visibility","hidden"); };
+  // resumen: carga, retorno, primer crack con % de desarrollo, descarga
+  const at = s => { let i = 0; c.t.forEach((v,k)=>{ if(Math.abs(v-s) < Math.abs(c.t[i]-s)) i = k; }); return c.bt[i]; };
+  const deg = v => v==null ? "" : ` a ${Math.round(v)}°`;
+  const parts = [`Carga${deg(c.bt[0])}`];
+  if(ev.tp!=null) parts.push(`Retorno ${mmss(ev.tp)}${deg(at(ev.tp))}`);
+  if(ev.fcs!=null) parts.push(`1er crack ${mmss(ev.fcs)}${deg(at(ev.fcs))}` + (ev.drop ? ` · Desarrollo ${pct((ev.drop-ev.fcs)/ev.drop*100)}` : ""));
+  if(ev.drop!=null) parts.push(`Descarga ${mmss(ev.drop)}${deg(c.bt[c.bt.length-1])}`);
+  $("#t-curve-sum").textContent = parts.join(" · ");
+}
+addEventListener("resize", ()=>{ if($("#tdlg").open) requestAnimationFrame(drawCurve); });
 function calcTost(){
   const t = tEditing; if(!t) return;
   const out = +$("#t-tostado").value || 0, base = out || t.verde_g*(1-lossNow());

@@ -1,5 +1,5 @@
 -- Tandas de tueste que llegan de Artisan (archivos .alog) y se completan en la app.
--- Córrelo una sola vez en Supabase → SQL Editor.
+-- Córrelo en Supabase → SQL Editor. Se puede volver a correr sin dañar nada (así se agregan columnas nuevas).
 --
 -- El sincronizador (herramientas/artisan-sync.ps1) inserta cada tanda nueva con lo que trae Artisan.
 -- Lo que se anota en la app (peso tostado, café verde, pedidos que cubre, notas, estado) nunca lo
@@ -24,6 +24,10 @@ create table if not exists public.tostiones (
   ultimo_cambio_por text
 );
 
+-- Curva del tueste (de CHARGE a DROP, una muestra cada ~5 s). La llena el sincronizador solo si está vacía:
+-- {"u":"C","t":[seg desde CHARGE…],"bt":[…],"et":[…],"ev":{"tp":72,"dry":…,"fcs":…,"fce":…,"drop":616}}
+alter table public.tostiones add column if not exists curva jsonb;
+
 create index if not exists tostiones_tostado_en on public.tostiones (tostado_en desc);
 
 -- Solo quien inicia sesión (la app o el usuario del sincronizador) puede leer y escribir.
@@ -34,4 +38,8 @@ create policy "equipo lee y escribe tostiones" on public.tostiones
   for all to authenticated using (true) with check (true);
 
 -- Para que una tanda nueva aparezca en vivo en todos los celulares.
-alter publication supabase_realtime add table public.tostiones;
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'tostiones') then
+    alter publication supabase_realtime add table public.tostiones;
+  end if;
+end $$;
