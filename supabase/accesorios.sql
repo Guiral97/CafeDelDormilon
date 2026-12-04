@@ -1,5 +1,5 @@
 -- Pedidos de accesorios, métodos de preparación e insumos (bajo pedido a proveedores).
--- Córrelo una sola vez en Supabase → SQL Editor.
+-- Córrelo en Supabase → SQL Editor. Se puede volver a correr sin dañar nada.
 -- Cada elemento de "items" guarda: prod, cat, prov, cant, costo, margen, precio.
 
 create table if not exists public.accesorios (
@@ -12,6 +12,7 @@ create table if not exists public.accesorios (
   estado            text not null default 'por_pedir'
                     check (estado in ('por_pedir','pedido','recibido','entregado','anulado')),
   items             jsonb not null default '[]'::jsonb,
+  abonos            jsonb not null default '[]'::jsonb,   -- pagos parciales [{fecha, valor}]
   creado            timestamptz not null default now(),
   ultimo_cambio_por text
 );
@@ -24,4 +25,8 @@ create policy "equipo lee y escribe accesorios" on public.accesorios
   for all to authenticated using (true) with check (true);
 
 -- Para que los cambios aparezcan en vivo en todos los celulares.
-alter publication supabase_realtime add table public.accesorios;
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'accesorios') then
+    alter publication supabase_realtime add table public.accesorios;
+  end if;
+end $$;
