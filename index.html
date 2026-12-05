@@ -242,6 +242,17 @@ textarea{min-height:76px;resize:vertical}
 .pills .opt span{min-height:40px;border-radius:999px;padding:0 16px;font-weight:600;font-size:.92rem}
 .pills .opt input:checked+span{background:var(--r3);border-color:var(--r3);color:#FBF5EA}
 .stepper{display:flex;align-items:center;border:1.5px solid var(--line);border-radius:12px;background:var(--field);overflow:hidden}
+/* combos: una fila por producto (producto · cantidad · quitar) */
+.cline{display:grid;grid-template-columns:140px 1fr 44px;gap:8px;align-items:center;margin:0 0 14px}
+.cline .c-prod{grid-row:1;grid-column:1/3}
+.cline .rm{grid-row:1;grid-column:3;min-height:45px;padding:0;font-size:1.3rem}
+.cline .stepper{grid-row:2;grid-column:1}
+.cline .c-price{grid-row:2;grid-column:2/4;font-size:.85rem;color:var(--muted);margin:0;line-height:1.3}
+.cline .c-price.bad{color:var(--due-ink);font-weight:600}
+.fit.warn{color:var(--due-ink);font-weight:600}
+.opc{font-weight:500;color:var(--muted)}
+.clist-top{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 12px}
+.clist-top p{margin:0;color:var(--muted);font-size:.9rem;flex:1 1 220px}
 .stepper:focus-within{outline:3px solid var(--ember);outline-offset:2px}
 .step{flex:none;width:44px;height:45px;border:0;background:transparent;color:var(--ink);font-size:1.4rem;cursor:pointer}
 .stepper input.l-cant{flex:1;min-width:0;width:auto;min-height:45px;border:0;background:transparent;text-align:center;font-weight:800;padding:0;-moz-appearance:textfield;outline:none}
@@ -382,6 +393,7 @@ textarea{min-height:76px;resize:vertical}
       <button class="tab" data-f="entregados" aria-pressed="false">Entregados <span class="n" data-n="entregados"></span></button>
       <button class="tab" data-f="anulados" aria-pressed="false">Anulados <span class="n" data-n="anulados"></span></button>
       <button class="tab" data-f="historial" aria-pressed="false">Historial de productos <span class="n" data-n="historial"></span></button>
+      <button class="tab" data-f="combos" aria-pressed="false">Combos del catálogo <span class="n" data-n="combos"></span></button>
     </div>
     <div class="tabs" id="tabs-per" role="toolbar" aria-label="Período" hidden>
       <button class="tab" data-p="mes" aria-pressed="true">Este mes</button>
@@ -418,7 +430,7 @@ textarea{min-height:76px;resize:vertical}
 
 <button class="fab" id="nuevo" hidden>
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-  Nuevo pedido
+  <span id="nuevo-t">Nuevo pedido</span>
 </button>
 
 <dialog id="dlg">
@@ -517,6 +529,51 @@ textarea{min-height:76px;resize:vertical}
     </div>
   </form>
 </dialog>
+<dialog id="cdlg">
+  <form id="cform" method="dialog">
+    <div class="dhead">
+      <h2 id="ctitle">Nuevo combo</h2>
+      <button type="button" class="btn icon ghost" id="ccancel" aria-label="Cancelar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="dbody">
+      <section class="sec">
+        <h3>Nombre</h3>
+        <label for="c-nombre">Nombre del combo <small class="opc">(opcional)</small></label>
+        <input id="c-nombre" autocomplete="off" maxlength="60" placeholder="Sin nombre: se muestra con su etiqueta">
+        <label for="c-etiqueta">Etiqueta</label>
+        <input id="c-etiqueta" required autocomplete="off" maxlength="40" placeholder="Ej: Para regalar">
+        <div class="quick" id="c-tags" aria-label="Etiquetas rápidas"></div>
+        <label for="c-texto">Descripción</label>
+        <textarea id="c-texto" maxlength="220" placeholder="Una o dos frases: qué trae y para quién es"></textarea>
+      </section>
+      <section class="sec">
+        <h3>Productos</h3>
+        <p class="fit">Solo productos del catálogo que estén disponibles. La bolsa de café la elige el cliente.</p>
+        <div id="c-lines"></div>
+        <button type="button" class="btn dashed" id="c-add">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Agregar producto
+        </button>
+        <p class="fit warn" id="c-fit" aria-live="polite"></p>
+      </section>
+      <section class="sec">
+        <h3>Café</h3>
+        <span class="lbl" id="c-mol-l">Molienda sugerida</span>
+        <div class="pills" role="radiogroup" aria-labelledby="c-mol-l" id="c-mol"></div>
+        <label class="check"><span><b>Mostrar en el catálogo</b><small>Si lo apagas, queda guardado pero no se ve</small></span><input type="checkbox" id="c-activo" role="switch"></label>
+      </section>
+    </div>
+    <div class="danger">
+      <button type="button" class="btn ghost" id="cdel" hidden>Eliminar combo</button>
+    </div>
+    <div class="formfoot">
+      <div class="ftot"><span class="k">Con bolsa de 250 g</span><span class="formtotal" id="ctotal">$0</span></div>
+      <button type="submit" class="btn primary">Guardar combo</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="tdlg">
   <form id="tform" method="dialog">
     <div class="dhead">
@@ -605,6 +662,7 @@ textarea{min-height:76px;resize:vertical}
 <datalist id="dl-productos"></datalist>
 <datalist id="dl-acc-prod"></datalist>
 <datalist id="dl-prov"></datalist>
+<datalist id="dl-cat-prod"></datalist>
 
 <script>
 const STAGES = [
@@ -802,7 +860,7 @@ function subscribe(){
 let started = false;
 function showApp(on){
   $("#login").hidden = on; $("#app").hidden = !on; $("#nav").hidden = !on; $("#nuevo").hidden = !on || view==="met";
-  if(on && !started){ started = true; loadAll(); subscribe(); loadAcc(); subscribeAcc(); loadTost(); }
+  if(on && !started){ started = true; loadAll(); subscribe(); loadAcc(); subscribeAcc(); loadTost(); loadCombos(); }
 }
 sb.auth.getSession().then(({data}) => { me = data.session?.user?.email || null; showApp(!!data.session); });
 sb.auth.onAuthStateChange((ev, session) => {
@@ -1663,7 +1721,7 @@ function renderAcc(){
   $("#st-debe").textContent = money(gan);
   $("#st-debe-s").textContent = mes.length ? `${mes.length} ${mes.length===1?"pedido":"pedidos"} · ${money(venta)} en ventas` : "Aún no hay ventas este mes";
 
-  const cnt = {activos:0, cobrar:porCobrar.length, entregados:0, anulados:0, historial:lastCatalog.length};
+  const cnt = {activos:0, cobrar:porCobrar.length, entregados:0, anulados:0, historial:lastCatalog.length, combos:combos.length};
   accs.forEach(o=>{
     if(o.estado==="entregado") cnt.entregados++;
     else if(o.estado==="anulado") cnt.anulados++;
@@ -1672,6 +1730,8 @@ function renderAcc(){
   document.querySelectorAll("#tabs-acc .n").forEach(s=>{ s.textContent = cnt[s.dataset.n] || ""; });
 
   const q = $("#q").value.trim().toLowerCase(), el = $("#list");
+  $("#nuevo-t").textContent = accFilter==="combos" ? "Nuevo combo" : "Nuevo pedido";
+  if(accFilter==="combos"){ el.innerHTML = combosHTML(q); fillLists(); return; }
   if(accErr){
     el.innerHTML = `<div class="empty"><p>No se pudieron cargar los accesorios: ${esc(accErr)}</p><p>Si es la primera vez, falta crear la tabla «accesorios» en Supabase (archivo supabase/accesorios.sql).</p></div>`;
     fillLists(); return;
@@ -1938,6 +1998,163 @@ $("#aform").addEventListener("submit",e=>{
   $("#adlg").close();
 });
 
+/* ---------- combos del catálogo público ----------
+   Tabla "combos" (supabase/combos.sql). El catálogo (catalogo/index.html) los lee sin sesión y solo ve los activos.
+   Los productos salen del catálogo público (catalogo/productos.js) para que precio, foto y agotado sean los mismos. */
+const COMBO_GRINDS = ["Grano","Fina","Media","Gruesa"], COMBO_TAGS = ["Para empezar","Para regalar","Para el detallista","Para el día a día"];
+const BAG_250 = 25000; // bolsa de 250 g del catálogo, para mostrar un total de referencia
+let combos = [], combosErr = "", comboEditing = null, catProds = null;
+const comboTitle = c => (c.nombre||"").trim() || c.etiqueta || "Combo";
+const byOrden = (a,b) => (a.orden-b.orden) || (a.creado||"").localeCompare(b.creado||"");
+const prodOf = n => (catProds||[]).find(p=>p.n===n);
+async function loadCatProds(){
+  if(catProds) return catProds;
+  try{
+    const t = await (await fetch(new URL("catalogo/productos.js", location.href), {cache:"no-cache"})).text();
+    catProds = JSON.parse(t.slice(t.indexOf("["), t.lastIndexOf("]")+1));
+  }catch(e){ catProds = []; }
+  $("#dl-cat-prod").innerHTML = catProds.filter(p=>!p.ag).map(p=>`<option value="${esc(p.n)}">${esc(money(p.p))}</option>`).join("");
+  return catProds;
+}
+async function loadCombos(){
+  await loadCatProds();
+  const {data, error} = await sb.from("combos").select("*").order("orden").order("creado");
+  if(error){ combosErr = error.message; render(); return; } // la tabla aún no existe: la pestaña lo explica
+  combosErr = ""; combos = data; render();
+  sb.channel("combos-live")
+    .on("postgres_changes", {event:"*", schema:"public", table:"combos"}, p=>{
+      if(p.eventType==="DELETE") combos = combos.filter(c=>c.id!==p.old.id);
+      else { const i = combos.findIndex(c=>c.id===p.new.id); if(i>=0) combos[i] = p.new; else combos.push(p.new); combos.sort(byOrden); }
+      render();
+    })
+    .subscribe();
+}
+// productos del combo que impiden mostrarlo en el catálogo (agotados o que ya no están)
+const comboMissing = c => (c.items||[]).filter(i=>{ const p = prodOf(i.n); return !p || p.ag; });
+const comboAcc = c => (c.items||[]).reduce((a,i)=>a+((prodOf(i.n)||{}).p||0)*(+i.cant||1),0);
+function comboCard(c){
+  const miss = comboMissing(c), off = !c.activo || miss.length || !(c.items||[]).length;
+  return `<article class="order ${off?"void":""}">
+    <div class="ohead">
+      <div class="who">
+        <span class="name">${esc(comboTitle(c))}</span>
+        <span class="meta">${c.nombre ? esc(c.etiqueta)+" · " : ""}Molienda ${esc((c.molienda||"").toLowerCase())}</span>
+      </div>
+      <div class="amt"><span class="total">${money(comboAcc(c)+BAG_250)}</span><span class="meta">con bolsa de 250 g</span></div>
+    </div>
+    ${c.texto?`<p class="note">${esc(c.texto)}</p>`:""}
+    <ul class="items">${(c.items||[]).map(i=>{ const p = prodOf(i.n);
+      return `<li><span><b>${esc(i.cant)}</b> · ${esc(i.n)}</span><span class="mol">${!p ? "Ya no está en el catálogo" : p.ag ? "Agotado" : money(p.p*(+i.cant||1))}</span></li>`; }).join("")}</ul>
+    ${!c.activo ? `<p class="note">${ICON_NOTE}Oculto: no se ve en el catálogo.</p>`
+      : miss.length ? `<p class="note">${ICON_NOTE}No se ve en el catálogo hasta cambiar: ${miss.map(i=>esc(i.n)).join(", ")}.</p>` : ""}
+    <div class="actions">
+      <button class="btn primary grow" onclick="openCombo('${c.id}')">Editar</button>
+      <button class="btn" onclick="toggleCombo('${c.id}')">${c.activo ? "Ocultar" : "Mostrar"}</button>
+    </div>
+  </article>`;
+}
+function combosHTML(q){
+  if(combosErr) return `<div class="empty"><p>No se pudieron cargar los combos: ${esc(combosErr)}</p><p>Si es la primera vez, falta crear la tabla «combos» en Supabase (archivo supabase/combos.sql). Mientras tanto, el catálogo muestra los combos de siempre.</p></div>`;
+  const list = combos.filter(c=>!q || (comboTitle(c)+" "+c.etiqueta+" "+(c.items||[]).map(i=>i.n).join(" ")).toLowerCase().includes(q));
+  return `<div class="clist-top"><p>Así salen en el catálogo, en este orden. Sin nombre, un combo se muestra con su etiqueta.</p>
+      <a class="btn" href="${CATALOG_URL}#combos" target="_blank" rel="noopener">Ver catálogo</a></div>`
+    + (list.length ? list.map(comboCard).join("")
+      : `<div class="empty"><p>${combos.length ? "Ningún combo coincide." : "Aún no hay combos. Crea el primero con productos del catálogo."}</p><button class="btn primary" onclick="openCombo()">Nuevo combo</button></div>`);
+}
+async function toggleCombo(id){
+  const c = combos.find(x=>x.id===id); if(!c) return;
+  const {error} = await sb.from("combos").update({activo:!c.activo, ultimo_cambio_por:me}).eq("id", id);
+  if(error) return flash("No se pudo cambiar el combo: " + error.message);
+  c.activo = !c.activo; render();
+}
+
+function clineHTML(it={}){
+  return `<div class="cline">
+    <input class="c-prod" list="dl-cat-prod" autocomplete="off" value="${esc(it.n||"")}" placeholder="Busca un producto del catálogo" aria-label="Producto">
+    <div class="stepper">
+      <button type="button" class="step" data-d="-1" aria-label="Quitar uno">−</button>
+      <input class="l-cant" type="number" min="1" inputmode="numeric" value="${esc(it.cant||1)}" aria-label="Cantidad">
+      <button type="button" class="step" data-d="1" aria-label="Agregar uno">+</button>
+    </div>
+    <button type="button" class="btn ghost rm" aria-label="Quitar producto" title="Quitar">×</button>
+    <p class="c-price"></p>
+  </div>`;
+}
+const readCLines = () => [...document.querySelectorAll("#c-lines .cline")].map(l=>({n:l.querySelector(".c-prod").value.trim(), cant:Math.max(1, +l.querySelector(".l-cant").value||1)}));
+function calcCombo(){
+  let acc = 0;
+  document.querySelectorAll("#c-lines .cline").forEach(l=>{
+    const n = l.querySelector(".c-prod").value.trim(), cant = Math.max(1, +l.querySelector(".l-cant").value||1), p = prodOf(n), out = l.querySelector(".c-price");
+    out.classList.toggle("bad", !!n && (!p || !!p.ag));
+    out.textContent = !n ? "" : !p ? "No está en el catálogo: elígelo de la lista" : p.ag ? "Está agotado: no se podría pedir"
+      : `${p.c} · ${cant>1 ? `${cant} × ${money(p.p)} = ` : ""}${money(p.p*cant)}`;
+    if(p && !p.ag) acc += p.p*cant;
+  });
+  $("#ctotal").textContent = money(acc + BAG_250);
+  $("#c-fit").textContent = "";
+}
+async function openCombo(id){
+  await loadCatProds();
+  comboEditing = id ? combos.find(c=>c.id===id) : null;
+  const c = comboEditing || {etiqueta:"", molienda:"Media", activo:true, items:[]};
+  $("#ctitle").textContent = comboEditing ? "Editar combo" : "Nuevo combo";
+  $("#c-nombre").value = c.nombre||"";
+  $("#c-etiqueta").value = c.etiqueta||"";
+  $("#c-texto").value = c.texto||"";
+  $("#c-tags").innerHTML = COMBO_TAGS.map(t=>`<button type="button" class="chip" data-t="${esc(t)}">${esc(t)}</button>`).join("");
+  $("#c-mol").innerHTML = COMBO_GRINDS.map(g=>`<label class="opt"><input type="radio" name="c-mol" value="${g}" ${g===(c.molienda||"Media")?"checked":""}><span>${g}</span></label>`).join("");
+  $("#c-activo").checked = c.activo !== false;
+  $("#c-lines").innerHTML = (c.items&&c.items.length ? c.items : [{},{}]).map(clineHTML).join("");
+  $("#cdel").hidden = !comboEditing;
+  calcCombo();
+  $("#cdlg").showModal();
+  if(!comboEditing) $("#c-nombre").focus();
+}
+$("#c-tags").addEventListener("click", e=>{ const b = e.target.closest(".chip"); if(b) $("#c-etiqueta").value = b.dataset.t; });
+$("#c-lines").addEventListener("input", calcCombo);
+$("#c-lines").addEventListener("click", e=>{
+  if(e.target.closest(".rm")){ e.target.closest(".cline").remove(); if(!$("#c-lines .cline")) $("#c-lines").innerHTML = clineHTML(); calcCombo(); return; }
+  const b = e.target.closest(".step"); if(!b) return;
+  const inp = b.parentElement.querySelector(".l-cant");
+  inp.value = Math.max(1, (+inp.value||1) + (+b.dataset.d));
+  calcCombo();
+});
+$("#c-add").onclick = ()=>{ $("#c-lines").insertAdjacentHTML("beforeend", clineHTML()); $("#c-lines .cline:last-child .c-prod").focus(); };
+$("#ccancel").onclick = ()=>$("#cdlg").close();
+$("#cdel").onclick = async ()=>{
+  if(!comboEditing || !confirm(`¿Eliminar el combo «${comboTitle(comboEditing)}»? Sale del catálogo y no se puede deshacer. Si solo quieres quitarlo por un tiempo, mejor apaga «Mostrar en el catálogo».`)) return;
+  const id = comboEditing.id, {error} = await sb.from("combos").delete().eq("id", id);
+  if(error) return flash("No se pudo eliminar el combo: " + error.message);
+  combos = combos.filter(c=>c.id!==id); $("#cdlg").close(); render();
+};
+$("#cform").addEventListener("submit", async e=>{
+  e.preventDefault();
+  const items = readCLines().filter(i=>i.n);
+  const bad = items.filter(i=>{ const p = prodOf(i.n); return !p || p.ag; });
+  if(!items.length){ $("#c-fit").textContent = "Agrega al menos un producto del catálogo."; return; }
+  if(bad.length){ $("#c-fit").textContent = `Revisa: ${bad.map(i=>i.n).join(", ")}. Elige productos disponibles de la lista.`; return; }
+  // un mismo producto en dos filas se suma
+  const merged = []; items.forEach(i=>{ const m = merged.find(x=>x.n===i.n); m ? m.cant += i.cant : merged.push({...i}); });
+  const row = {
+    nombre: $("#c-nombre").value.trim(),
+    etiqueta: $("#c-etiqueta").value.trim(),
+    texto: $("#c-texto").value.trim(),
+    molienda: (document.querySelector('#c-mol input:checked')||{}).value || "Media",
+    activo: $("#c-activo").checked,
+    items: merged,
+    ultimo_cambio_por: me
+  };
+  const res = comboEditing
+    ? await sb.from("combos").update(row).eq("id", comboEditing.id).select().single()
+    : await sb.from("combos").insert({...row, orden: combos.reduce((a,c)=>Math.max(a, +c.orden||0), 0) + 1}).select().single();
+  if(res.error){ $("#c-fit").textContent = "No se pudo guardar: " + res.error.message; return; }
+  const i = combos.findIndex(c=>c.id===res.data.id);
+  if(i>=0) combos[i] = res.data; else combos.push(res.data);
+  combos.sort(byOrden);
+  $("#cdlg").close(); render();
+  flash(row.activo ? "Combo guardado: ya se ve así en el catálogo." : "Combo guardado (oculto en el catálogo).");
+});
+
 /* ---------- métricas ---------- */
 const PERIODS = {mes:{n:1, off:0, prev:"el mes pasado"}, pasado:{n:1, off:1, prev:"el mes anterior"},
   "3m":{n:3, off:0, prev:"los 3 meses anteriores"}, anio:{n:12, off:0, prev:"el año pasado"}};
@@ -2080,6 +2297,7 @@ function setView(v){
   $("#searchbox").hidden = $("#list").hidden = v==="met" || v==="hoy";
   $("#metrics").hidden = v!=="met"; $("#today").hidden = v!=="hoy";
   if(started) $("#nuevo").hidden = v==="met";
+  $("#nuevo-t").textContent = v==="acc" && accFilter==="combos" ? "Nuevo combo" : "Nuevo pedido";
   $("#vname").textContent = VIEW_NAME[v];
   if(changed) scrollTo(0,0);
   $("#q").placeholder = v==="acc" ? "Buscar cliente, producto o proveedor" : "Buscar cliente o producto";
@@ -2091,7 +2309,7 @@ document.querySelectorAll("#tabs-per .tab").forEach(b=>b.onclick=()=>{
   render();
 });
 document.querySelectorAll(".nb").forEach(b=>b.onclick=()=>setView(b.dataset.v));
-$("#nuevo").onclick = ()=> view==="acc" ? openAccForm() : openForm();
+$("#nuevo").onclick = ()=> view==="acc" ? (accFilter==="combos" ? openCombo() : openAccForm()) : openForm();
 document.querySelectorAll("#tabs-cafe .tab, #tabs-acc .tab").forEach(b=>b.onclick=()=>{
   const bar = b.parentElement;
   if(bar.id==="tabs-acc") accFilter = b.dataset.f; else filter = b.dataset.f;

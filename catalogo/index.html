@@ -322,7 +322,7 @@ footer .num { color: var(--hero-ink); font-weight: 600; user-select: all; }
   </dialog>
 </section>
 
-<section id="combos">
+<section id="combos" hidden>
   <div class="wrap">
     <h2>Combos con café</h2>
     <div class="orn"><svg viewBox="0 0 64 14" aria-hidden="true"><path d="M2 7c6-6 12-6 18 0-6 6-12 6-18 0zm42 0c6-6 12-6 18 0-6 6-12 6-18 0zM32 1v12M27 7h10" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="32" cy="7" r="2" fill="currentColor"/></svg></div>
@@ -385,8 +385,11 @@ const CATS = [
 ];
 const P = window.PRODUCTOS || [];  // {n: nombre, c: categoría, p: precio, a?: aviso, f?: foto, ag?: true si está agotado}
 
-// name es opcional: déjalo en "" para un combo sin nombre (se muestra con su tag) o escribe uno, p. ej. name: "Siesta Prensada"
-const COMBOS = [
+// Los combos se crean y editan en la app (Accesorios → Combos) y se guardan en Supabase (tabla combos).
+// Estos tres son el respaldo: se muestran solo si no se puede leer Supabase (p. ej. sin conexión o sin la tabla).
+// name es opcional: sin nombre, el combo se muestra con su tag ("Para regalar").
+const SB_URL = "https://ujpkqkcejchggctibewk.supabase.co", SB_KEY = "sb_publishable_CATyhK3BlNjLvEDoQXWXbw_oxcPn8GU";
+const COMBOS_BASE = [
   { tag: "Para empezar", name: "", grind: "Fina", text: "La moka de siempre y dos pocillos para compartir el primer tinto del día.",
     items: [["Cafetera Moka Clásica 6 tazas",1],["Pocillo Doble Pared 280 ml",2]] },
   { tag: "Para el detallista", name: "", grind: "Grano", text: "Muele justo antes, pesa el agua y vierte despacio. Así se sienten la panela y los frutos rojos.",
@@ -402,9 +405,9 @@ const byName = Object.fromEntries(P.map(p => [p.n, p]));
 const foto = n => (byName[n] && byName[n].f) || "../img/logo.webp";
 // categorías nuevas que lleguen en productos.js también se muestran
 for (const c of new Set(P.map(p => p.c))) if (!CATS.some(x => x[0] === c)) CATS.push([c, ""]);
-// un combo solo se muestra si todos sus productos siguen en el catálogo
-const COMBOS_OK = COMBOS.filter(c => c.items.every(([n]) => byName[n] && !byName[n].ag));
-if (!COMBOS_OK.length) document.getElementById("combos").hidden = true;
+// combos que se muestran: solo los que tienen productos y todos siguen en el catálogo sin agotarse
+let COMBOS_OK = [];
+const comboOk = c => c.items.length > 0 && c.items.every(([n]) => byName[n] && !byName[n].ag);
 const plain = n => n.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const slug = n => "p-" + plain(n), cslug = n => "combo-" + plain(n);
 const ICON_SHARE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>`;
@@ -464,21 +467,45 @@ if (!quieto && "IntersectionObserver" in window) {
 document.getElementById("pres").innerHTML = BOLSAS.map(([g, v]) => `<div class="pres"><b>${g}</b><span>${cop(v)}</span></div>`).join("");
 
 // Combos con selector de bolsa
-const list = document.getElementById("combo-list");
-list.innerHTML = COMBOS_OK.map((c, i) => {
+const list = document.getElementById("combo-list"), comboSec = document.getElementById("combos");
+// fila de Supabase → combo del catálogo
+const fromDb = r => ({ tag: r.etiqueta || "", name: r.nombre || "", grind: r.molienda || "Media", text: r.texto || "",
+  items: (Array.isArray(r.items) ? r.items : []).map(i => [i.n, Math.max(1, +i.cant || 1)]) });
+function renderCombos(src) {
+  COMBOS_OK = src.filter(comboOk);
+  comboSec.hidden = !COMBOS_OK.length;
+  const ids = new Set();
+  list.innerHTML = COMBOS_OK.map((c, i) => {
   const acc = c.items.reduce((s,[n,q]) => s + byName[n].p * q, 0);
-  return `<article class="combo" id="${cslug(cTitle(c))}" data-i="${i}" data-acc="${acc}">
-    <div class="thumbs">${c.items.map(([n]) => `<img src="${foto(n)}" alt="${esc(n)}">`).join("")}<img class="bag" src="img/bolsa.jpg" alt="Bolsa de Café del Dormilón"></div>
-    <span class="eyebrow">${c.name ? c.tag : "Combo"}</span><h3>${esc(cTitle(c))}</h3><p>${c.text}</p>
+  // dos combos sin nombre con la misma etiqueta no pueden compartir enlace
+  let id = cslug(cTitle(c)); for (let k = 2; ids.has(id); k++) id = cslug(cTitle(c)) + "-" + k; ids.add(id);
+  return `<article class="combo" id="${id}" data-i="${i}" data-acc="${acc}">
+    <div class="thumbs">${c.items.slice(0, 3).map(([n]) => `<img src="${foto(n)}" alt="${esc(n)}">`).join("")}<img class="bag" src="img/bolsa.jpg" alt="Bolsa de Café del Dormilón"></div>
+    <span class="eyebrow">${c.name ? esc(c.tag) : "Combo"}</span><h3>${esc(cTitle(c))}</h3>${c.text ? `<p>${esc(c.text)}</p>` : ""}
     <ul>${c.items.map(([n,q]) => `<li><span>${q > 1 ? q + " × " : ""}${esc(n)}</span><span>${cop(byName[n].p * q)}</span></li>`).join("")}
       <li class="cafe-li"><span>Café del Dormilón <span class="sz">250 g</span></span><span class="bp">${cop(25000)}</span></li></ul>
-    <div class="grind">Molienda sugerida: <b>${c.grind}</b></div>
+    <div class="grind">Molienda sugerida: <b>${esc(c.grind)}</b></div>
     <div class="seg" role="group" aria-label="Tamaño de la bolsa">${BOLSAS.map(([g], j) => `<button type="button" data-j="${j}" aria-pressed="${j === 1}">${g}</button>`).join("")}</div>
     <div class="total"><div><small>Total del combo</small><b class="tot">${cop(acc + 25000)}</b></div>
       <span class="cacts"><button type="button" class="share" aria-label="Compartir el combo ${esc(cTitle(c).toLowerCase())}" title="Compartir">${ICON_SHARE}</button>
       <a class="btn solid ask" target="_blank" rel="noopener" href="#">Pedir este combo</a></span></div>
   </article>`;
-}).join("");
+  }).join("");
+  list.querySelectorAll(".combo").forEach(el => updCombo(el, 1));
+}
+// Lee los combos activos de Supabase (lectura pública); si no se puede, usa los de respaldo
+async function loadCombos() {
+  let src = COMBOS_BASE;
+  try {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
+    const r = await fetch(`${SB_URL}/rest/v1/combos?select=nombre,etiqueta,texto,molienda,items&activo=eq.true&order=orden.asc,creado.asc`,
+      { headers: { apikey: SB_KEY }, signal: ctl.signal });
+    clearTimeout(t);
+    if (r.ok) src = (await r.json()).map(fromDb);
+  } catch (e) { /* sin conexión: respaldo */ }
+  renderCombos(src);
+  if (location.hash.startsWith("#combo-")) goToHash();
+}
 function updCombo(el, j) {
   const c = COMBOS_OK[el.dataset.i], [g, v] = BOLSAS[j], acc = +el.dataset.acc;
   el.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.j === j));
@@ -488,11 +515,11 @@ function updCombo(el, j) {
   const quien = c.name ? c.name : `${c.tag.toLowerCase()} (${c.items.map(([n]) => n).join(", ")})`;
   el.querySelector(".ask").href = wa(`Hola, quiero el combo ${quien} con café de ${g} (molienda ${c.grind.toLowerCase()}). Total ${cop(acc + v)}.`);
 }
-list.querySelectorAll(".combo").forEach(el => updCombo(el, 1));
 list.addEventListener("click", e => {
   const b = e.target.closest(".seg button"); if (!b) return;
   updCombo(b.closest(".combo"), +b.dataset.j);
 });
+loadCombos();
 
 // Catálogo
 let active = "Todo";
