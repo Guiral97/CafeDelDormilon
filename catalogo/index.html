@@ -16,7 +16,7 @@
 <link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600;700&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
 <style>
-/* Layout: portada negra como la etiqueta (sello + bolsa), ficha del café con renglones como la etiqueta, combos con selector de bolsa, estantería con filtros fijos */
+/* Layout: portada negra como la etiqueta (sello + bolsa), ficha del café con la información de la etiqueta en tarjetas, combos con selector de bolsa, estantería con filtros fijos */
 :root {
   --bg: #f4ead8;        /* papel crema del afiche */
   --surface: #fffaf1;
@@ -88,12 +88,22 @@ h2 { font-family: var(--script); font-weight: 700; font-size: clamp(2.3rem, 5vw,
 .cafe > * { min-width: 0; }
 .story p { margin: 0 0 1rem; max-width: 60ch; }
 .story p:last-child { font-style: italic; color: var(--accent); }
-.ficha { border-top: 1.5px solid var(--ink); }
-.ficha .r { display: grid; grid-template-columns: 8.5rem 1fr; gap: .8rem; padding-block: .6rem; border-bottom: 1.5px solid var(--ink); }
-.ficha dt { font-weight: 700; }
-.ficha dd { margin: 0; }
-.ficha .ops { display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
-.ficha .ops span::before { content: "☐ "; color: var(--muted); }
+/* Ficha del café: la información de la etiqueta, con diseño propio de la página */
+.ficha { display: grid; gap: 1rem; }
+.farmer { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: .9rem 1.1rem; }
+.farmer small { display: block; color: var(--accent); font-weight: 600; font-size: .85rem; letter-spacing: .08em; text-transform: uppercase; }
+.farmer b { font-family: var(--script); font-size: 1.75rem; line-height: 1.15; font-weight: 700; }
+.datos { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin: 0; }
+.datos div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .7rem .8rem; min-width: 0; }
+.datos dt { color: var(--muted); font-size: .85rem; }
+.datos dd { margin: 0; font-weight: 600; line-height: 1.25; }
+.bloque h3 { margin: 0 0 .45rem; font-size: .85rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.notas { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .45rem; }
+.notas li { background: var(--chip); border-radius: 999px; padding: .3rem .85rem; font-weight: 600; }
+.moliendas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; }
+.moliendas li { border: 1px solid var(--line); border-radius: 12px; padding: .55rem .8rem; display: grid; min-width: 0; }
+.moliendas span { color: var(--muted); font-size: .9rem; }
+@media (max-width: 420px) { .datos { grid-template-columns: 1fr 1fr; } .datos div:first-child { grid-column: 1 / -1; } }
 .presentaciones { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; margin-top: 1.4rem; }
 .pres { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .8rem .5rem; text-align: center; }
 .pres b { display: block; font-size: 1.05rem; }
@@ -236,14 +246,30 @@ footer .num { color: var(--hero-ink); font-weight: 600; user-select: all; }
         <p>Café del Dormilón es amor, resiliencia y dedicación.</p>
       </div>
       <div>
-        <dl class="ficha">
-          <div class="r"><dt>Origen</dt><dd>San Luis, Antioquia</dd></div>
-          <div class="r"><dt>Altura</dt><dd>1.650 m s. n. m.</dd></div>
-          <div class="r"><dt>Perfil</dt><dd>Panela, frutos rojos, acidez media, cuerpo medio</dd></div>
-          <div class="r"><dt>Tipo</dt><dd>Arábica</dd></div>
-          <div class="r"><dt>Molienda</dt><dd class="ops"><span>Grano</span><span>Fina</span><span>Media</span><span>Gruesa</span></dd></div>
-          <div class="r"><dt>Caficultor</dt><dd>Pablo Emilio Giraldo Montoya</dd></div>
-        </dl>
+        <div class="ficha">
+          <div class="farmer">
+            <small>Lo cultiva</small>
+            <b>Pablo Emilio Giraldo Montoya</b>
+          </div>
+          <dl class="datos">
+            <div><dt>Origen</dt><dd>San Luis, Antioquia</dd></div>
+            <div><dt>Altura</dt><dd>1.650 m s. n. m.</dd></div>
+            <div><dt>Tipo</dt><dd>Arábica</dd></div>
+          </dl>
+          <div class="bloque">
+            <h3>En la taza</h3>
+            <ul class="notas"><li>Panela</li><li>Frutos rojos</li><li>Acidez media</li><li>Cuerpo medio</li></ul>
+          </div>
+          <div class="bloque">
+            <h3>Te lo enviamos</h3>
+            <ul class="moliendas">
+              <li><b>En grano</b><span>para moler en casa</span></li>
+              <li><b>Molienda fina</b><span>moka</span></li>
+              <li><b>Molienda media</b><span>V60 y goteo</span></li>
+              <li><b>Molienda gruesa</b><span>prensa francesa</span></li>
+            </ul>
+          </div>
+        </div>
         <div class="presentaciones" id="pres"></div>
       </div>
     </div>
