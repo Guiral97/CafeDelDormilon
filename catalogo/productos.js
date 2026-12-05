@@ -1,4 +1,5 @@
 // Generado por catalogo_clientes.py (cafe-del-dormilon). No editar a mano.
+// Revisado contra el PDF 78 del proveedor (27-nov-2026): precios sin cambios. "ag": true = agotado (se muestra, pero no se puede pedir).
 window.PRODUCTOS = [
  {
   "n": "Cuchara Medidora con Clip",
@@ -178,7 +179,8 @@ window.PRODUCTOS = [
   "n": "Set Navideño Taza y Plato x2",
   "c": "Sets de regalo",
   "p": 71500,
-  "f": "fotos/set-navideno-taza-y-plato-x2.jpg"
+  "f": "fotos/set-navideno-taza-y-plato-x2.jpg",
+  "ag": true
  },
  {
   "n": "Vaso Coffee Ecológico",

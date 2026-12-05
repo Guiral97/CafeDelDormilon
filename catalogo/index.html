@@ -173,9 +173,17 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .item.hl { outline: 3px solid var(--accent); outline-offset: 2px; }
 .item .acts { display: flex; align-items: center; gap: .75rem; margin-left: auto; }
 .item .share { display: inline-grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
-.item .share svg { width: 1rem; height: 1rem; }
-.item .share:hover { border-color: var(--accent); color: var(--accent); }
-.item .share:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.item.soldout .ph { filter: grayscale(.85); opacity: .7; }
+.item.soldout .name, .item.soldout .price { color: var(--muted); }
+.item.soldout .price { text-decoration: line-through; font-size: 1.1rem; }
+.pill.out { background: var(--ink); color: var(--bg); }
+.combo .share { display: inline-grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.combo .cacts { display: flex; align-items: center; gap: .6rem; }
+.combo { scroll-margin-top: 1.5rem; }
+.combo.hl { outline: 3px solid var(--accent); outline-offset: 2px; }
+.item .share svg, .combo .share svg { width: 1rem; height: 1rem; }
+.item .share:hover, .combo .share:hover { border-color: var(--accent); color: var(--accent); }
+.item .share:focus-visible, .combo .share:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Compartir un producto: imagen para historias + mensaje de WhatsApp */
 .sh { border: 0; border-radius: 18px; padding: 1.1rem; background: var(--surface); color: var(--ink); width: min(92vw, 400px); max-height: 94vh; overflow: auto; }
 .sh::backdrop { background: rgba(10, 8, 6, .8); }
@@ -349,16 +357,19 @@ const CATS = [
   ["Teteras", "Cuello de ganso para verter con control."],
   ["Sets de regalo", "Listos para regalar."]
 ];
-const P = window.PRODUCTOS || [];  // {n: nombre, c: categoría, p: precio, a?: aviso, f?: foto}
+const P = window.PRODUCTOS || [];  // {n: nombre, c: categoría, p: precio, a?: aviso, f?: foto, ag?: true si está agotado}
 
+// name es opcional: déjalo en "" para un combo sin nombre (se muestra con su tag) o escribe uno, p. ej. name: "Siesta Prensada"
 const COMBOS = [
-  { tag: "Para empezar", name: "Despierta al Dormilón", grind: "Fina", text: "La moka de siempre y dos pocillos para compartir el primer tinto del día.",
+  { tag: "Para empezar", name: "", grind: "Fina", text: "La moka de siempre y dos pocillos para compartir el primer tinto del día.",
     items: [["Cafetera Moka Clásica 6 tazas",1],["Pocillo Doble Pared 280 ml",2]] },
-  { tag: "Para el detallista", name: "Ritual Pour-Over", grind: "Grano", text: "Muele justo antes, pesa el agua y vierte despacio. Así se sienten la panela y los frutos rojos.",
+  { tag: "Para el detallista", name: "", grind: "Grano", text: "Muele justo antes, pesa el agua y vierte despacio. Así se sienten la panela y los frutos rojos.",
     items: [["Set Pour-Over Cerámica (V60 + jarra)",1],["Filtros de Papel V60 x200",1],["Molino Manual Cerámico",1]] },
-  { tag: "Para regalar", name: "Siesta Prensada", grind: "Gruesa", text: "Prensa francesa, taza de gato dormilón y cuchara medidora. Fácil de preparar, rico de recibir.",
+  { tag: "Para regalar", name: "", grind: "Gruesa", text: "Prensa francesa, taza de gato dormilón y cuchara medidora. Fácil de preparar, rico de recibir.",
     items: [["Prensa Francesa Madera 600 ml",1],["Taza Gato Dormilón Negra",1],["Cuchara Medidora con Clip",1]] }
 ];
+// título del combo: su nombre si lo tiene; si no, su tag ("Para regalar")
+const cTitle = c => (c.name || "").trim() || c.tag;
 
 const cop = v => "$" + v.toLocaleString("es-CO");
 const byName = Object.fromEntries(P.map(p => [p.n, p]));
@@ -366,9 +377,10 @@ const foto = n => (byName[n] && byName[n].f) || "../img/logo.webp";
 // categorías nuevas que lleguen en productos.js también se muestran
 for (const c of new Set(P.map(p => p.c))) if (!CATS.some(x => x[0] === c)) CATS.push([c, ""]);
 // un combo solo se muestra si todos sus productos siguen en el catálogo
-const COMBOS_OK = COMBOS.filter(c => c.items.every(([n]) => byName[n]));
+const COMBOS_OK = COMBOS.filter(c => c.items.every(([n]) => byName[n] && !byName[n].ag));
 if (!COMBOS_OK.length) document.getElementById("combos").hidden = true;
-const slug = n => "p-" + n.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const plain = n => n.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const slug = n => "p-" + plain(n), cslug = n => "combo-" + plain(n);
 const ICON_SHARE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>`;
 const esc = s => s.replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
 
@@ -429,15 +441,16 @@ document.getElementById("pres").innerHTML = BOLSAS.map(([g, v]) => `<div class="
 const list = document.getElementById("combo-list");
 list.innerHTML = COMBOS_OK.map((c, i) => {
   const acc = c.items.reduce((s,[n,q]) => s + byName[n].p * q, 0);
-  return `<article class="combo" data-i="${i}" data-acc="${acc}">
+  return `<article class="combo" id="${cslug(cTitle(c))}" data-i="${i}" data-acc="${acc}">
     <div class="thumbs">${c.items.map(([n]) => `<img src="${foto(n)}" alt="${esc(n)}">`).join("")}<img class="bag" src="img/bolsa.jpg" alt="Bolsa de Café del Dormilón"></div>
-    <span class="eyebrow">${c.tag}</span><h3>${c.name}</h3><p>${c.text}</p>
+    <span class="eyebrow">${c.name ? c.tag : "Combo"}</span><h3>${esc(cTitle(c))}</h3><p>${c.text}</p>
     <ul>${c.items.map(([n,q]) => `<li><span>${q > 1 ? q + " × " : ""}${esc(n)}</span><span>${cop(byName[n].p * q)}</span></li>`).join("")}
       <li class="cafe-li"><span>Café del Dormilón <span class="sz">250 g</span></span><span class="bp">${cop(25000)}</span></li></ul>
     <div class="grind">Molienda sugerida: <b>${c.grind}</b></div>
     <div class="seg" role="group" aria-label="Tamaño de la bolsa">${BOLSAS.map(([g], j) => `<button type="button" data-j="${j}" aria-pressed="${j === 1}">${g}</button>`).join("")}</div>
     <div class="total"><div><small>Total del combo</small><b class="tot">${cop(acc + 25000)}</b></div>
-      <a class="btn solid ask" target="_blank" rel="noopener" href="#">Pedir este combo</a></div>
+      <span class="cacts"><button type="button" class="share" aria-label="Compartir el combo ${esc(cTitle(c).toLowerCase())}" title="Compartir">${ICON_SHARE}</button>
+      <a class="btn solid ask" target="_blank" rel="noopener" href="#">Pedir este combo</a></span></div>
   </article>`;
 }).join("");
 function updCombo(el, j) {
@@ -446,7 +459,8 @@ function updCombo(el, j) {
   el.querySelector(".sz").textContent = g;
   el.querySelector(".bp").textContent = cop(v);
   el.querySelector(".tot").textContent = cop(acc + v);
-  el.querySelector(".ask").href = wa(`Hola, quiero el combo ${c.name} con café de ${g} (molienda ${c.grind.toLowerCase()}). Total ${cop(acc + v)}.`);
+  const quien = c.name ? c.name : `${c.tag.toLowerCase()} (${c.items.map(([n]) => n).join(", ")})`;
+  el.querySelector(".ask").href = wa(`Hola, quiero el combo ${quien} con café de ${g} (molienda ${c.grind.toLowerCase()}). Total ${cop(acc + v)}.`);
 }
 list.querySelectorAll(".combo").forEach(el => updCombo(el, 1));
 list.addEventListener("click", e => {
@@ -471,10 +485,15 @@ const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 function render() {
   const term = norm(q.value.trim());
   const html = CATS.filter(([c]) => active === "Todo" || c === active).map(([c, d]) => {
-    const items = P.filter(p => p.c === c && (!term || norm(p.n).includes(term))).sort((a,b) => a.p - b.p);
+    // los agotados se quedan (historial) pero van al final de su categoría
+    const items = P.filter(p => p.c === c && (!term || norm(p.n).includes(term))).sort((a,b) => (!!a.ag - !!b.ag) || a.p - b.p);
     if (!items.length) return "";
     return `<div class="cat"><h3>${c}</h3>${d ? `<p>${d}</p>` : ""}<div class="grid">${
-      items.map(p => `<div class="item" id="${slug(p.n)}"><img class="ph" src="${foto(p.n)}" alt="${esc(p.n)}" loading="lazy"><span class="name">${esc(p.n)}</span>
+      items.map(p => p.ag
+        ? `<div class="item soldout" id="${slug(p.n)}"><img class="ph" src="${foto(p.n)}" alt="${esc(p.n)}" loading="lazy"><span class="name">${esc(p.n)}</span>
+        <div class="row"><span class="price">${cop(p.p)}</span><span class="pill out">Agotado</span>
+        <a class="ask" target="_blank" rel="noopener" href="${wa(`Hola, ¿cuándo vuelve a llegar ${p.n}?`)}">Avísame</a></div></div>`
+        : `<div class="item" id="${slug(p.n)}"><img class="ph" src="${foto(p.n)}" alt="${esc(p.n)}" loading="lazy"><span class="name">${esc(p.n)}</span>
         <div class="row"><span class="price">${cop(p.p)}</span>${p.a ? `<span class="pill">${p.a}</span>` : ""}
         <span class="acts"><button type="button" class="share" data-n="${esc(p.n)}" aria-label="Compartir ${esc(p.n)}" title="Compartir">${ICON_SHARE}</button>
         <a class="ask" target="_blank" rel="noopener" href="${wa(`Hola, me interesa: ${p.n} (${cop(p.p)}).`)}">Pedir</a></span></div></div>`).join("")
@@ -504,53 +523,83 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
-async function storyImage(p) {
+// s: {fotos: [rutas], cover?: [true si la foto llena su recuadro], eyebrow, title, script?, lines?: [texto], price, note?}
+// Una foto ocupa toda la tarjeta (producto); varias se reparten en cuadrícula (combo).
+async function storyImage(s) {
   const W = 1080, H = 1920, c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d");
   const SERIF = "'EB Garamond', Garamond, Georgia, serif", SCRIPT = "'Dancing Script', 'Segoe Script', cursive";
   // las fuentes de la página; si tardan (mala señal), se dibuja con las del sistema
   await Promise.race([Promise.all([document.fonts.load(`700 80px ${SERIF}`), document.fonts.load(`600 40px ${SERIF}`), document.fonts.load(`700 80px ${SCRIPT}`)]).catch(() => {}),
     new Promise(r => setTimeout(r, 2500))]);
-  const [ph, logo] = await Promise.all([loadImg(foto(p.n)).catch(() => null), loadImg("../img/logo.webp").catch(() => null)]);
+  const [logo, ...phs] = await Promise.all(["../img/logo.webp", ...s.fotos].map(f => loadImg(f).catch(() => null)));
   ctx.fillStyle = "#0f0d0b"; ctx.fillRect(0, 0, W, H);
   ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
   // marca
   if (logo) ctx.drawImage(logo, W / 2 - 75, 90, 150, 150);
   ctx.fillStyle = "#f1e6d2"; ctx.font = `700 76px ${SCRIPT}`; ctx.fillText("Café del Dormilón", W / 2, 330);
-  // foto del producto sobre tarjeta blanca
-  const cx = 110, cy = 400, cw = W - 220, chh = 860;
+  // fotos sobre tarjeta blanca
+  const multi = phs.length > 1, cx = 110, cy = 400, cw = W - 220, chh = multi ? 720 : 860;
   ctx.fillStyle = "#ffffff"; roundRect(ctx, cx, cy, cw, chh, 44); ctx.fill();
-  if (ph) {
-    const pad = 50, s = Math.min((cw - 2 * pad) / ph.width, (chh - 2 * pad) / ph.height);
-    const w = ph.width * s, h = ph.height * s;
-    ctx.save(); roundRect(ctx, cx, cy, cw, chh, 44); ctx.clip();
-    ctx.drawImage(ph, cx + (cw - w) / 2, cy + (chh - h) / 2, w, h); ctx.restore();
-  }
-  // categoría, nombre y precio
+  ctx.save(); roundRect(ctx, cx, cy, cw, chh, 44); ctx.clip();
+  const cols = multi ? 2 : 1, rows = Math.ceil(phs.length / cols), gap = multi ? 16 : 0;
+  const tw = (cw - gap * (cols + 1)) / cols, th = (chh - gap * (rows + 1)) / rows;
+  phs.forEach((ph, i) => {
+    if (!ph) return;
+    const r = Math.floor(i / cols), inRow = Math.min(cols, phs.length - r * cols);
+    const x0 = cx + gap + (i % cols) * (tw + gap) + (cols - inRow) * (tw + gap) / 2, y0 = cy + gap + r * (th + gap);
+    if (multi) { ctx.save(); roundRect(ctx, x0, y0, tw, th, 24); ctx.clip(); ctx.strokeStyle = "#e8dcc8"; ctx.lineWidth = 3; ctx.stroke(); }
+    const pad = s.cover && s.cover[i] ? 0 : (multi ? 24 : 50);
+    const k = (s.cover && s.cover[i] ? Math.max : Math.min)((tw - 2 * pad) / ph.width, (th - 2 * pad) / ph.height);
+    const w = ph.width * k, h = ph.height * k;
+    ctx.drawImage(ph, x0 + (tw - w) / 2, y0 + (th - h) / 2, w, h);
+    if (multi) ctx.restore();
+  });
+  ctx.restore();
+  // etiqueta, título, detalle y precio
   let y = cy + chh + 100;
   ctx.fillStyle = "#c9935a"; ctx.font = `600 38px ${SERIF}`;
-  ctx.fillText(p.c.toUpperCase().split("").join(String.fromCharCode(8202)), W / 2, y);
-  ctx.fillStyle = "#f1e6d2"; ctx.font = `700 74px ${SERIF}`;
-  const lines = wrapLines(ctx, p.n, W - 200).slice(0, 3);
-  y += 30;
-  for (const l of lines) { y += 84; ctx.fillText(l, W / 2, y); }
-  y += 120; ctx.fillStyle = "#d39d61"; ctx.font = `700 104px ${SERIF}`; ctx.fillText(cop(p.p), W / 2, y);
-  if (p.a) { y += 64; ctx.fillStyle = "#b3a38b"; ctx.font = `italic 400 40px ${SERIF}`; ctx.fillText(p.a, W / 2, y); }
+  ctx.fillText(s.eyebrow.toUpperCase().split("").join(String.fromCharCode(8202)), W / 2, y);
+  ctx.fillStyle = "#f1e6d2"; ctx.font = s.script ? `700 96px ${SCRIPT}` : `700 74px ${SERIF}`;
+  const lines = wrapLines(ctx, s.title, W - 200).slice(0, s.script ? 2 : 3);
+  y += s.script ? 40 : 30;
+  for (const l of lines) { y += s.script ? 100 : 84; ctx.fillText(l, W / 2, y); }
+  if (s.lines && s.lines.length) {
+    y += 24; ctx.fillStyle = "#d9c7aa"; ctx.font = `400 40px ${SERIF}`;
+    for (const l of s.lines) { y += 52; ctx.fillText(wrapLines(ctx, l, W - 180)[0], W / 2, y); }
+  }
+  y += s.lines ? 116 : 120; ctx.fillStyle = "#d39d61"; ctx.font = `700 ${s.lines ? 92 : 104}px ${SERIF}`; ctx.fillText(s.price, W / 2, y);
+  if (s.note) { y += 60; ctx.fillStyle = "#b3a38b"; ctx.font = `italic 400 40px ${SERIF}`; ctx.fillText(s.note, W / 2, y); }
   // pie: cómo pedir
   ctx.fillStyle = "#b3a38b"; ctx.font = `400 40px ${SERIF}`; ctx.fillText("Pídelo por WhatsApp", W / 2, H - 140);
   ctx.fillStyle = "#f1e6d2"; ctx.font = `600 54px ${SERIF}`; ctx.fillText("+57 305 270 3353", W / 2, H - 70);
   return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.9));
 }
-async function openShare(n) {
+// Compartir: x = {label, text (mensaje de WhatsApp), file (nombre de la imagen), story (para storyImage)}
+function shareProduct(n) {
   const p = byName[n]; if (!p) return;
-  document.getElementById("sh-n").textContent = `${p.n} · ${cop(p.p)}`;
-  const link = SITE + "#" + slug(p.n);
-  document.getElementById("sh-wa").href = `https://wa.me/?text=${encodeURIComponent(`☕ *${p.n}*\n${cop(p.p)}${p.a ? ` · ${p.a}` : ""}\n\nDe Café del Dormilón. Míralo aquí: ${link}`)}`;
+  openShare({ label: `${p.n} · ${cop(p.p)}`, file: slug(p.n).replace(/^p-/, ""),
+    text: `☕ *${p.n}*\n${cop(p.p)}${p.a ? ` · ${p.a}` : ""}\n\nDe Café del Dormilón. Míralo aquí: ${SITE}#${slug(p.n)}`,
+    story: { fotos: [foto(p.n)], eyebrow: p.c, title: p.n, price: cop(p.p), note: p.a } });
+}
+function shareCombo(el) {
+  const c = COMBOS_OK[el.dataset.i], j = +(el.querySelector('.seg [aria-pressed="true"]') || { dataset: { j: 1 } }).dataset.j;
+  const [g, v] = BOLSAS[j], tot = cop(+el.dataset.acc + v), id = cslug(cTitle(c)), t = cTitle(c);
+  const head = c.name ? `Combo ${c.name}` : `Combo ${c.tag.toLowerCase()}`;
+  const items = [...c.items.map(([n, q]) => `${q > 1 ? q + " × " : ""}${n}`), `Café del Dormilón ${g} · molienda ${c.grind.toLowerCase()}`];
+  openShare({ label: `${head} · ${tot}`, file: id,
+    text: `☕ *${head}*\n${c.text}\n\n${items.map(t => "• " + t).join("\n")}\n\n*Total ${tot}*\n\nDe Café del Dormilón. Míralo aquí: ${SITE}#${id}`,
+    story: { fotos: [...c.items.map(([n]) => foto(n)), "img/bolsa.jpg"], cover: [...c.items.map(() => false), true],
+      eyebrow: c.name ? "Combo · " + c.tag : "Combo", title: t, script: true, lines: items, price: tot } });
+}
+async function openShare(x) {
+  document.getElementById("sh-n").textContent = x.label;
+  document.getElementById("sh-wa").href = `https://wa.me/?text=${encodeURIComponent(x.text)}`;
   shFile = null; if (shUrl) URL.revokeObjectURL(shUrl); shUrl = "";
   shImg.removeAttribute("src"); shImg.style.visibility = "hidden"; shShare.hidden = false; shShare.disabled = true; shShare.textContent = "Preparando imagen…"; shDl.removeAttribute("href");
   if (sh.showModal) sh.showModal();
   try {
-    const blob = await storyImage(p), name = slug(p.n).replace(/^p-/, "") + "-cafe-del-dormilon.jpg";
+    const blob = await storyImage(x.story), name = x.file + "-cafe-del-dormilon.jpg";
     shFile = new File([blob], name, { type: "image/jpeg" });
     shUrl = URL.createObjectURL(blob); shImg.src = shUrl; shImg.style.visibility = ""; shDl.href = shUrl; shDl.download = name;
     const can = navigator.canShare && navigator.canShare({ files: [shFile] });
@@ -558,21 +607,26 @@ async function openShare(n) {
   } catch (e) { shShare.textContent = "No se pudo crear la imagen"; }
 }
 document.getElementById("shelf").addEventListener("click", e => {
-  const b = e.target.closest(".share"); if (b) openShare(b.dataset.n);
+  const b = e.target.closest(".share"); if (b) shareProduct(b.dataset.n);
+});
+list.addEventListener("click", e => {
+  const b = e.target.closest(".share"); if (b) shareCombo(b.closest(".combo"));
 });
 // compartir la imagen con el menú del celular (WhatsApp, Estados, Instagram…); la imagen ya está lista para no perder el toque
 shShare.onclick = () => { if (shFile) navigator.share({ files: [shFile] }).catch(() => {}); };
 document.getElementById("sh-x").onclick = () => sh.close();
 sh.addEventListener("click", e => { if (e.target === sh) sh.close(); });
-// enlace directo a un producto: #p-nombre-del-producto
+// enlace directo a un producto (#p-nombre-del-producto) o a un combo (#combo-nombre)
 function goToHash() {
-  const id = decodeURIComponent(location.hash.slice(1)); if (!id.startsWith("p-")) return;
+  const id = decodeURIComponent(location.hash.slice(1)); if (!/^(p|combo)-/.test(id)) return;
   if (!document.getElementById(id)) { active = "Todo"; q.value = ""; chips.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.c === active)); render(); }
   const el = document.getElementById(id); if (!el) return;
-  el.scrollIntoView({ block: "center" }); el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 3000);
+  el.scrollIntoView({ block: "center", behavior: "instant" }); el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 3000);
 }
 window.addEventListener("hashchange", goToHash);
 goToHash();
+// las fotos y videos de arriba cambian la altura mientras cargan: al terminar, se vuelve a ubicar
+window.addEventListener("load", goToHash);
 </script>
 </body>
 </html>
