@@ -169,6 +169,22 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .item .row { padding: .5rem .95rem .9rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .item .price { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums lining-nums; }
 .item .ask { font-size: .9rem; font-weight: 600; color: var(--accent); text-decoration: none; border-bottom: 1px solid currentColor; }
+.item { scroll-margin-top: 9.5rem; }
+.item.hl { outline: 3px solid var(--accent); outline-offset: 2px; }
+.item .acts { display: flex; align-items: center; gap: .75rem; margin-left: auto; }
+.item .share { display: inline-grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.item .share svg { width: 1rem; height: 1rem; }
+.item .share:hover { border-color: var(--accent); color: var(--accent); }
+.item .share:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Compartir un producto: imagen para historias + mensaje de WhatsApp */
+.sh { border: 0; border-radius: 18px; padding: 1.1rem; background: var(--surface); color: var(--ink); width: min(92vw, 400px); max-height: 94vh; overflow: auto; }
+.sh::backdrop { background: rgba(10, 8, 6, .8); }
+.sh h2 { font-family: var(--script); font-size: 1.9rem; margin: 0 0 .2rem; line-height: 1.1; }
+.sh p { margin: 0 0 .8rem; color: var(--muted); font-size: .95rem; }
+.sh .story { color: transparent; display: block; width: 100%; max-width: 230px; aspect-ratio: 9 / 16; margin: 0 auto .9rem; border-radius: 12px; background: var(--hero); object-fit: cover; box-shadow: 0 6px 22px rgba(0,0,0,.25); }
+.sh .acts { display: grid; gap: .5rem; }
+.sh .acts .btn { justify-content: center; }
+.sh .x { position: sticky; top: 0; float: right; width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 1.3rem; line-height: 1; cursor: pointer; }
 .pill { font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; background: var(--chip); color: var(--accent); font-weight: 600; }
 .empty { color: var(--muted); padding: 2rem 0; }
 
@@ -295,6 +311,18 @@ footer .num { color: var(--hero-ink); font-weight: 600; user-select: all; }
   <div class="wrap shelf" id="shelf"></div>
 </section>
 
+<dialog class="sh" id="sh" aria-labelledby="sh-t">
+  <button type="button" class="x" id="sh-x" aria-label="Cerrar">×</button>
+  <h2 id="sh-t">Compartir</h2>
+  <p id="sh-n"></p>
+  <img class="story" id="sh-img" alt="Imagen para historias de WhatsApp o Instagram">
+  <div class="acts">
+    <button type="button" class="btn solid" id="sh-share">Compartir imagen</button>
+    <a class="btn" id="sh-dl" download>Descargar imagen</a>
+    <a class="btn" id="sh-wa" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+  </div>
+</dialog>
+
 <footer>
   <div class="wrap">
     <img class="seal" src="../img/logo.webp" alt="">
@@ -340,6 +368,8 @@ for (const c of new Set(P.map(p => p.c))) if (!CATS.some(x => x[0] === c)) CATS.
 // un combo solo se muestra si todos sus productos siguen en el catálogo
 const COMBOS_OK = COMBOS.filter(c => c.items.every(([n]) => byName[n]));
 if (!COMBOS_OK.length) document.getElementById("combos").hidden = true;
+const slug = n => "p-" + n.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const ICON_SHARE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>`;
 const esc = s => s.replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
 
 document.getElementById("wa-hero").href = wa("Hola, quiero hacer un pedido de Café del Dormilón.");
@@ -444,14 +474,105 @@ function render() {
     const items = P.filter(p => p.c === c && (!term || norm(p.n).includes(term))).sort((a,b) => a.p - b.p);
     if (!items.length) return "";
     return `<div class="cat"><h3>${c}</h3>${d ? `<p>${d}</p>` : ""}<div class="grid">${
-      items.map(p => `<div class="item"><img class="ph" src="${foto(p.n)}" alt="${esc(p.n)}" loading="lazy"><span class="name">${esc(p.n)}</span>
+      items.map(p => `<div class="item" id="${slug(p.n)}"><img class="ph" src="${foto(p.n)}" alt="${esc(p.n)}" loading="lazy"><span class="name">${esc(p.n)}</span>
         <div class="row"><span class="price">${cop(p.p)}</span>${p.a ? `<span class="pill">${p.a}</span>` : ""}
-        <a class="ask" target="_blank" rel="noopener" href="${wa(`Hola, me interesa: ${p.n} (${cop(p.p)}).`)}">Pedir</a></div></div>`).join("")
+        <span class="acts"><button type="button" class="share" data-n="${esc(p.n)}" aria-label="Compartir ${esc(p.n)}" title="Compartir">${ICON_SHARE}</button>
+        <a class="ask" target="_blank" rel="noopener" href="${wa(`Hola, me interesa: ${p.n} (${cop(p.p)}).`)}">Pedir</a></span></div></div>`).join("")
     }</div></div>`;
   }).join("");
   document.getElementById("shelf").innerHTML = html || `<p class="empty">No encontramos "${esc(q.value)}". Prueba con otra palabra o escríbenos por WhatsApp.</p>`;
 }
 render();
+
+// ---------- Compartir un producto ----------
+// Imagen 1080×1920 para historias (WhatsApp / Instagram) y mensaje con enlace directo al producto.
+const SITE = "https://guiral97.github.io/CafeDelDormilon/catalogo/";
+const sh = document.getElementById("sh"), shImg = document.getElementById("sh-img");
+const shShare = document.getElementById("sh-share"), shDl = document.getElementById("sh-dl");
+let shFile = null, shUrl = "";
+const loadImg = src => new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok(im); im.onerror = ko; im.src = src; });
+function wrapLines(ctx, text, max) {
+  const out = []; let line = "";
+  for (const w of text.split(/\s+/)) {
+    const t = line ? line + " " + w : w;
+    if (ctx.measureText(t).width > max && line) { out.push(line); line = w; } else line = t;
+  }
+  if (line) out.push(line);
+  return out;
+}
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+async function storyImage(p) {
+  const W = 1080, H = 1920, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  const SERIF = "'EB Garamond', Garamond, Georgia, serif", SCRIPT = "'Dancing Script', 'Segoe Script', cursive";
+  // las fuentes de la página; si tardan (mala señal), se dibuja con las del sistema
+  await Promise.race([Promise.all([document.fonts.load(`700 80px ${SERIF}`), document.fonts.load(`600 40px ${SERIF}`), document.fonts.load(`700 80px ${SCRIPT}`)]).catch(() => {}),
+    new Promise(r => setTimeout(r, 2500))]);
+  const [ph, logo] = await Promise.all([loadImg(foto(p.n)).catch(() => null), loadImg("../img/logo.webp").catch(() => null)]);
+  ctx.fillStyle = "#0f0d0b"; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  // marca
+  if (logo) ctx.drawImage(logo, W / 2 - 75, 90, 150, 150);
+  ctx.fillStyle = "#f1e6d2"; ctx.font = `700 76px ${SCRIPT}`; ctx.fillText("Café del Dormilón", W / 2, 330);
+  // foto del producto sobre tarjeta blanca
+  const cx = 110, cy = 400, cw = W - 220, chh = 860;
+  ctx.fillStyle = "#ffffff"; roundRect(ctx, cx, cy, cw, chh, 44); ctx.fill();
+  if (ph) {
+    const pad = 50, s = Math.min((cw - 2 * pad) / ph.width, (chh - 2 * pad) / ph.height);
+    const w = ph.width * s, h = ph.height * s;
+    ctx.save(); roundRect(ctx, cx, cy, cw, chh, 44); ctx.clip();
+    ctx.drawImage(ph, cx + (cw - w) / 2, cy + (chh - h) / 2, w, h); ctx.restore();
+  }
+  // categoría, nombre y precio
+  let y = cy + chh + 100;
+  ctx.fillStyle = "#c9935a"; ctx.font = `600 38px ${SERIF}`;
+  ctx.fillText(p.c.toUpperCase().split("").join(String.fromCharCode(8202)), W / 2, y);
+  ctx.fillStyle = "#f1e6d2"; ctx.font = `700 74px ${SERIF}`;
+  const lines = wrapLines(ctx, p.n, W - 200).slice(0, 3);
+  y += 30;
+  for (const l of lines) { y += 84; ctx.fillText(l, W / 2, y); }
+  y += 120; ctx.fillStyle = "#d39d61"; ctx.font = `700 104px ${SERIF}`; ctx.fillText(cop(p.p), W / 2, y);
+  if (p.a) { y += 64; ctx.fillStyle = "#b3a38b"; ctx.font = `italic 400 40px ${SERIF}`; ctx.fillText(p.a, W / 2, y); }
+  // pie: cómo pedir
+  ctx.fillStyle = "#b3a38b"; ctx.font = `400 40px ${SERIF}`; ctx.fillText("Pídelo por WhatsApp", W / 2, H - 140);
+  ctx.fillStyle = "#f1e6d2"; ctx.font = `600 54px ${SERIF}`; ctx.fillText("+57 305 270 3353", W / 2, H - 70);
+  return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.9));
+}
+async function openShare(n) {
+  const p = byName[n]; if (!p) return;
+  document.getElementById("sh-n").textContent = `${p.n} · ${cop(p.p)}`;
+  const link = SITE + "#" + slug(p.n);
+  document.getElementById("sh-wa").href = `https://wa.me/?text=${encodeURIComponent(`☕ *${p.n}*\n${cop(p.p)}${p.a ? ` · ${p.a}` : ""}\n\nDe Café del Dormilón. Míralo aquí: ${link}`)}`;
+  shFile = null; if (shUrl) URL.revokeObjectURL(shUrl); shUrl = "";
+  shImg.removeAttribute("src"); shImg.style.visibility = "hidden"; shShare.hidden = false; shShare.disabled = true; shShare.textContent = "Preparando imagen…"; shDl.removeAttribute("href");
+  if (sh.showModal) sh.showModal();
+  try {
+    const blob = await storyImage(p), name = slug(p.n).replace(/^p-/, "") + "-cafe-del-dormilon.jpg";
+    shFile = new File([blob], name, { type: "image/jpeg" });
+    shUrl = URL.createObjectURL(blob); shImg.src = shUrl; shImg.style.visibility = ""; shDl.href = shUrl; shDl.download = name;
+    const can = navigator.canShare && navigator.canShare({ files: [shFile] });
+    shShare.hidden = !can; shShare.disabled = false; shShare.textContent = "Compartir imagen";
+  } catch (e) { shShare.textContent = "No se pudo crear la imagen"; }
+}
+document.getElementById("shelf").addEventListener("click", e => {
+  const b = e.target.closest(".share"); if (b) openShare(b.dataset.n);
+});
+// compartir la imagen con el menú del celular (WhatsApp, Estados, Instagram…); la imagen ya está lista para no perder el toque
+shShare.onclick = () => { if (shFile) navigator.share({ files: [shFile] }).catch(() => {}); };
+document.getElementById("sh-x").onclick = () => sh.close();
+sh.addEventListener("click", e => { if (e.target === sh) sh.close(); });
+// enlace directo a un producto: #p-nombre-del-producto
+function goToHash() {
+  const id = decodeURIComponent(location.hash.slice(1)); if (!id.startsWith("p-")) return;
+  if (!document.getElementById(id)) { active = "Todo"; q.value = ""; chips.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.c === active)); render(); }
+  const el = document.getElementById(id); if (!el) return;
+  el.scrollIntoView({ block: "center" }); el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 3000);
+}
+window.addEventListener("hashchange", goToHash);
+goToHash();
 </script>
 </body>
 </html>

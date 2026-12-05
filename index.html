@@ -175,6 +175,9 @@ body:has(#login:not([hidden])){background:var(--band)}
 .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px dashed var(--line);margin:4px -16px -16px;padding:12px 16px 16px}
 .actions .grow{flex:1 1 140px}
 .actions .icons{display:flex;gap:8px;margin-left:auto}
+/* con «Recordar» visible, Cobrar cede espacio para que todo quepa en una fila del celular */
+.actions:has(.btn.wa:not(.icon)) .grow{flex-basis:90px}
+.actions .btn.wa:not(.icon){padding-inline:14px}
 .btn{border-radius:12px;min-height:44px;padding:0 16px;font:700 .95rem Figtree,sans-serif;cursor:pointer;background:transparent;color:var(--ink);border:1.5px solid var(--line);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .btn.primary{background:var(--ember);color:var(--ember-ink);border-color:var(--ember)}
 .btn.ghost{border-color:transparent;color:var(--muted)}
@@ -1224,7 +1227,7 @@ function card(o){
       ${st.next?`<button class="btn primary grow" onclick="advance('${o.id}')">${st.next}</button>`:""}
       ${!o.pagado?`<button class="btn ${st.next?"":"grow"}" onclick="openPay('cafe','${o.id}')">Cobrar</button>`:""}
       <span class="icons">
-        ${wa?`<a class="btn icon wa" href="${wa}" target="_blank" rel="noopener" aria-label="Escribir a ${esc(o.cliente)} por WhatsApp" title="WhatsApp">${ICON_WA}</a>`:""}
+        ${remindBtn(o, "cafe", o.cliente) || (wa?`<a class="btn icon wa" href="${wa}" target="_blank" rel="noopener" aria-label="Escribir a ${esc(o.cliente)} por WhatsApp" title="WhatsApp">${ICON_WA}</a>`:"")}
         <button class="btn icon" onclick="openForm('${o.id}')" aria-label="Editar pedido de ${esc(o.cliente)}" title="Editar">${ICON_EDIT}</button>
       </span>
     </div>
@@ -1304,6 +1307,12 @@ function savePay(o){ payCtx.kind==="cafe" ? persist(o) : persistAcc(o); }
 function waLink(tel, text){
   const t = (tel||"").replace(/\D/g,""); if(!t) return "";
   return `https://wa.me/${t.length===10 ? "57"+t : t}?text=${encodeURIComponent(text)}`;
+}
+// en la tarjeta de un pedido entregado que aún debe: botón visible que abre WhatsApp con el recordatorio listo
+function remindBtn(o, kind, name){
+  if(o.pagado || o.estado!=="entregado") return "";
+  const s = kind==="cafe" ? dueC(o) : dueA(o), href = s > 0 ? waLink(o.tel, reminderText(o, kind)) : "";
+  return href ? `<a class="btn wa" href="${href}" target="_blank" rel="noopener" aria-label="Recordar a ${esc(name||"")} el pago de ${money(s)} por WhatsApp" title="Recordar pago por WhatsApp">${ICON_WA}Recordar</a>` : "";
 }
 // mensaje de recordatorio de cobro: saldo, productos, descuento y abonos; el usuario lo revisa antes de enviarlo
 function reminderText(o, kind){
@@ -1732,7 +1741,7 @@ function accCard(o){
       ${st.next?`<button class="btn primary grow" onclick="accAdvance('${o.id}')">${st.next}</button>`:""}
       ${!o.pagado?`<button class="btn ${st.next?"":"grow"}" onclick="openPay('acc','${o.id}')">Cobrar</button>`:""}
       <span class="icons">
-        ${wa?`<a class="btn icon wa" href="${wa}" target="_blank" rel="noopener" aria-label="Escribir a ${esc(name)} por WhatsApp" title="WhatsApp">${ICON_WA}</a>`:""}
+        ${remindBtn(o, "acc", name) || (wa?`<a class="btn icon wa" href="${wa}" target="_blank" rel="noopener" aria-label="Escribir a ${esc(name)} por WhatsApp" title="WhatsApp">${ICON_WA}</a>`:"")}
         <button class="btn icon" onclick="openAccForm('${o.id}')" aria-label="Editar pedido de ${esc(name)}" title="Editar">${ICON_EDIT}</button>
       </span>
     </div>
