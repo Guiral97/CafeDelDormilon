@@ -205,5 +205,41 @@ window.PRODUCTOS = [
   "c": "Termos y vasos coffee",
   "p": 40000,
   "f": "fotos/vaso-termico-coffee-500-ml.jpg"
+ },
+ {
+  "n": "Cafetera Moka de Acero 2 tazas",
+  "c": "Métodos de preparación",
+  "p": 28600,
+  "f": "fotos/cafetera-moka-de-acero-2-tazas.jpg"
+ },
+ {
+  "n": "Cafetera Moka de Acero 6 tazas",
+  "c": "Métodos de preparación",
+  "p": 42900,
+  "f": "fotos/cafetera-moka-de-acero-6-tazas.jpg"
+ },
+ {
+  "n": "Cafetera Moka de Acero 9 tazas",
+  "c": "Métodos de preparación",
+  "p": 51500,
+  "f": "fotos/cafetera-moka-de-acero-9-tazas.jpg"
+ },
+ {
+  "n": "Cafetera Moka de Acero 12 tazas",
+  "c": "Métodos de preparación",
+  "p": 60100,
+  "f": "fotos/cafetera-moka-de-acero-12-tazas.jpg"
+ },
+ {
+  "n": "Molino Manual Viajero de Acero (pequeño)",
+  "c": "Molinos",
+  "p": 28600,
+  "f": "fotos/molino-manual-viajero-de-acero.jpg"
+ },
+ {
+  "n": "Molino Manual Viajero de Acero (grande)",
+  "c": "Molinos",
+  "p": 34300,
+  "f": "fotos/molino-manual-viajero-de-acero.jpg"
  }
 ];
