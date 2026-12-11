@@ -28,6 +28,14 @@ create table if not exists public.tostiones (
 -- {"u":"C","t":[seg desde CHARGE…],"bt":[…],"et":[…],"ev":{"tp":72,"dry":…,"fcs":…,"fce":…,"drop":616}}
 alter table public.tostiones add column if not exists curva jsonb;
 
+-- Humedad (%) y densidad (g/L). Las del verde las trae Artisan (Propiedades del tueste);
+-- las del tostado se anotan en la app (o vienen de Artisan si allá se llenaron).
+-- El sincronizador solo llena las que están vacías: nunca pisa lo que se anota en la app.
+alter table public.tostiones add column if not exists humedad_verde    numeric;
+alter table public.tostiones add column if not exists densidad_verde   numeric;
+alter table public.tostiones add column if not exists humedad_tostado  numeric;
+alter table public.tostiones add column if not exists densidad_tostado numeric;
+
 create index if not exists tostiones_tostado_en on public.tostiones (tostado_en desc);
 
 -- Solo quien inicia sesión (la app o el usuario del sincronizador) puede leer y escribir.

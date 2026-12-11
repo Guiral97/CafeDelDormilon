@@ -122,6 +122,20 @@ function Get-Curve([string]$t) {
     ev = $ev
   }
 }
+# Humedad (%) de "Propiedades del tueste"; 0 = no se anotó
+function Get-Moisture([string]$t, [string]$key) {
+  $n = Get-Number (Get-AlogValue $t $key)
+  if ($n -gt 0) { return [math]::Round($n, 1) } else { return $null }
+}
+# Densidad = [peso, 'unidad', volumen, 'unidad'] → g/L; 0 = no se anotó
+function Get-Density([string]$t, [string]$key) {
+  $m = [regex]::Match("$(Get-AlogValue $t $key)", '^\[\s*([-\d.eE]+)\s*,\s*''([^'']*)''\s*,\s*([-\d.eE]+)\s*,\s*''([^'']*)''')
+  if (-not $m.Success) { return $null }
+  $wf = @{ kg = 1000; g = 1; lb = 453.59237; oz = 28.349523 }[$m.Groups[2].Value.ToLower()]; if (-not $wf) { $wf = 1 }
+  $vf = @{ l = 1; ml = 0.001; 'cm^3' = 0.001; gal = 3.78541; qt = 0.946353; pt = 0.473176; cup = 0.236588 }[$m.Groups[4].Value.ToLower()]; if (-not $vf) { $vf = 1 }
+  $w = (Get-Number $m.Groups[1].Value) * $wf; $v = (Get-Number $m.Groups[3].Value) * $vf
+  if ($w -gt 0 -and $v -gt 0) { return [math]::Round($w / $v) } else { return $null }
+}
 function Read-Alog([IO.FileInfo]$file) {
   $t = Get-Content $file.FullName -Raw -Encoding UTF8
   $uuid  = ConvertFrom-PyString (Get-AlogValue $t 'roastUUID')
@@ -161,8 +175,14 @@ function Read-Alog([IO.FileInfo]$file) {
     origen     = ConvertFrom-PyString (Get-AlogValue $t 'beans')
     notas      = ConvertFrom-PyString (Get-AlogValue $t 'roastingnotes')
     curva      = Get-Curve $t
+    humedad_verde    = Get-Moisture $t 'moisture_greens'
+    densidad_verde   = Get-Density  $t 'density'
+    humedad_tostado  = Get-Moisture $t 'moisture_roasted'
+    densidad_tostado = Get-Density  $t 'density_roasted'
   }
 }
+$Calidad = 'humedad_verde', 'densidad_verde', 'humedad_tostado', 'densidad_tostado'
+$script:SinCalidad = $false   # true si Supabase aún no tiene esas columnas (falta correr tostiones.sql)
 
 # ---------- Supabase ----------
 function Get-Token($cfg) {
@@ -176,14 +196,44 @@ function Get-Token($cfg) {
         -Headers @{ apikey = $cfg.anonKey } -ContentType 'application/json' -Body $body
   return $r.access_token
 }
+# ¿Supabase ya tiene las columnas de humedad y densidad? Si no (falta correr tostiones.sql), se sube sin ellas
+function Test-Calidad($cfg, $token) {
+  try {
+    Invoke-RestMethod -Uri "$($cfg.supabaseUrl)/rest/v1/tostiones?select=$($Calidad -join ',')&limit=1" `
+      -Headers @{ apikey = $cfg.anonKey; Authorization = "Bearer $token" } | Out-Null
+    $script:SinCalidad = $false
+  } catch {
+    if ("$($_.ErrorDetails.Message)$($_.Exception.Message)" -notmatch '42703|PGRST|does not exist|400') { throw }
+    if (-not $script:SinCalidad) { Write-Log 'Supabase aún no tiene humedad y densidad: corre supabase/tostiones.sql. Subo las tandas sin esos datos.' }
+    $script:SinCalidad = $true
+  }
+}
 function Send-Rows($cfg, $token, $rows) {
+  Test-Calidad $cfg $token
+  $base = 'id', 'archivo', 'tostado_en', 'fecha', 'lote', 'titulo', 'verde_g', 'tostado_g', 'duracion_s', 'origen', 'notas', 'curva'
   for ($i = 0; $i -lt $rows.Count; $i += 50) {
-    $chunk = @($rows[$i..([math]::Min($i + 49, $rows.Count - 1))] | Select-Object id, archivo, tostado_en, fecha, lote, titulo, verde_g, tostado_g, duracion_s, origen, notas, curva,
-      @{ n = 'ultimo_cambio_por'; e = { 'artisan-sync' } })
-    $json = ConvertTo-Json -InputObject $chunk -Depth 6 -Compress
-    Invoke-RestMethod -Method Post -Uri "$($cfg.supabaseUrl)/rest/v1/tostiones?on_conflict=id" `
-      -Headers @{ apikey = $cfg.anonKey; Authorization = "Bearer $token"; Prefer = 'resolution=ignore-duplicates,return=minimal' } `
-      -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) | Out-Null
+    $part = $rows[$i..([math]::Min($i + 49, $rows.Count - 1))]
+    $send = {
+      param($cols)
+      $chunk = @($part | Select-Object ($cols + @{ n = 'ultimo_cambio_por'; e = { 'artisan-sync' } }))
+      $json = ConvertTo-Json -InputObject $chunk -Depth 6 -Compress
+      Invoke-RestMethod -Method Post -Uri "$($cfg.supabaseUrl)/rest/v1/tostiones?on_conflict=id" `
+        -Headers @{ apikey = $cfg.anonKey; Authorization = "Bearer $token"; Prefer = 'resolution=ignore-duplicates,return=minimal' } `
+        -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) | Out-Null
+    }
+    if ($script:SinCalidad) { & $send $base } else { & $send ($base + $Calidad) }
+  }
+  # Humedad y densidad que trae Artisan, en tandas que ya estaban: solo se llena lo que está vacío (campo=is.null)
+  if (-not $script:SinCalidad) {
+    foreach ($r in $rows) {
+      foreach ($k in $Calidad) {
+        if ($null -eq $r.$k) { continue }
+        $json = ConvertTo-Json -InputObject @{ $k = $r.$k } -Compress
+        Invoke-RestMethod -Method Patch -Uri "$($cfg.supabaseUrl)/rest/v1/tostiones?id=eq.$($r.id)&$k=is.null" `
+          -Headers @{ apikey = $cfg.anonKey; Authorization = "Bearer $token"; Prefer = 'return=minimal' } `
+          -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) | Out-Null
+      }
+    }
   }
   # Tandas que ya estaban en la app sin curva: solo se les llena la curva, nada más (curva=is.null)
   foreach ($r in $rows) {
@@ -220,7 +270,7 @@ function Invoke-Sync([switch]$All, [switch]$DryRun) {
   }
 
   if ($DryRun) {
-    $rows | Format-Table @{n='Tanda';e={'#' + $_.lote}}, fecha, titulo, @{n='Verde (g)';e={$_.verde_g}}, @{n='Tostado (g)';e={ if ($_.tostado_g) { $_.tostado_g } else { '-' } }}, @{n='Min';e={ '{0}:{1:00}' -f [math]::Floor($_.duracion_s/60), ($_.duracion_s % 60) }}, @{n='Curva';e={ if ($_.curva) { "$($_.curva.t.Count) puntos" } else { '-' } }}, origen, archivo -AutoSize | Out-String -Width 220 | Write-Host
+    $rows | Format-Table @{n='Tanda';e={'#' + $_.lote}}, fecha, titulo, @{n='Verde (g)';e={$_.verde_g}}, @{n='Tostado (g)';e={ if ($_.tostado_g) { $_.tostado_g } else { '-' } }}, @{n='Min';e={ '{0}:{1:00}' -f [math]::Floor($_.duracion_s/60), ($_.duracion_s % 60) }}, @{n='Curva';e={ if ($_.curva) { "$($_.curva.t.Count) puntos" } else { '-' } }}, @{n='Verde %/g·L';e={ "$(if ($_.humedad_verde) { $_.humedad_verde } else { '-' }) / $(if ($_.densidad_verde) { $_.densidad_verde } else { '-' })" }}, @{n='Tostado %/g·L';e={ "$(if ($_.humedad_tostado) { $_.humedad_tostado } else { '-' }) / $(if ($_.densidad_tostado) { $_.densidad_tostado } else { '-' })" }}, origen, archivo -AutoSize | Out-String -Width 220 | Write-Host
     Write-Log ("Prueba: {0} tandas para subir, {1} omitidas (pruebas o sin descarga). No se envió nada." -f $rows.Count, $skipped)
     return
   }

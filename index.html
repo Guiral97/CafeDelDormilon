@@ -597,6 +597,13 @@ textarea{min-height:76px;resize:vertical}
         <label for="t-origen">Café verde</label>
         <input id="t-origen" list="dl-origen" autocomplete="off" placeholder="Finca, lote o variedad">
         <div class="quick" id="t-origenes" aria-label="Cafés verdes usados antes"></div>
+        <div id="t-calidad-box">
+          <div class="two">
+            <div><label for="t-humedad">Humedad del tostado (%)</label><input id="t-humedad" type="number" min="0" max="30" step="0.1" inputmode="decimal" placeholder="Ej. 2,5"></div>
+            <div><label for="t-densidad">Densidad del tostado (g/L)</label><input id="t-densidad" type="number" min="0" max="1500" step="1" inputmode="numeric" placeholder="Ej. 420"></div>
+          </div>
+          <p class="fit" id="t-calidad"></p>
+        </div>
       </section>
       <section class="sec">
         <h3>Pedidos que cubre</h3>
@@ -805,7 +812,11 @@ const fromTost = r => ({...r, titulo:r.titulo||"", origen:r.origen||"", notas:r.
 const byRoast = (a,b) => (b.tostado_en||"").localeCompare(a.tostado_en||"");
 async function loadTost(){
   // sin la curva: pesa ~2,5 KB por tanda y solo se pide al abrir la tanda (loadCurve)
-  const {data, error} = await sb.from("tostiones").select("id,archivo,tostado_en,fecha,lote,titulo,verde_g,tostado_g,duracion_s,origen,notas,pedidos,estado,creado,ultimo_cambio_por").order("tostado_en",{ascending:false}).limit(1000);
+  const BASE = "id,archivo,tostado_en,fecha,lote,titulo,verde_g,tostado_g,duracion_s,origen,notas,pedidos,estado,creado,ultimo_cambio_por";
+  const q = cols => sb.from("tostiones").select(cols).order("tostado_en",{ascending:false}).limit(1000);
+  // humedad y densidad: si aún no se corrió tostiones.sql con esas columnas, se carga como antes (sin ellas)
+  let {data, error} = await q(BASE + ",humedad_verde,densidad_verde,humedad_tostado,densidad_tostado");
+  if(error) ({data, error} = await q(BASE));
   if(error) return; // la tabla aún no existe: la app sigue igual, sin la pestaña de tuestes
   tosts = data.map(fromTost); tostReady = true; $("#tab-tuestes").hidden = false; render();
   sb.channel("tostiones-live")
@@ -1097,6 +1108,7 @@ function tCard(t){
     <ul class="items">
       <li><span>Verde → tostado</span><span>${fmtG(+t.verde_g)} → ${+t.tostado_g>0?fmtG(+t.tostado_g):"—"}</span></li>
       ${t.origen?`<li><span>Café verde</span><span class="mol">${esc(t.origen)}</span></li>`:""}
+      ${calidadTxt(t)?`<li><span>Tostado</span><span class="mol">${esc(calidadTxt(t))}</span></li>`:""}
       ${ped.length?`<li><span>Pedidos</span><span class="mol">${esc(names(ped))}</span></li>`:""}
     </ul>
     ${t.notas?`<p class="note">${ICON_NOTE}${esc(t.notas)}</p>`:""}
@@ -1115,6 +1127,10 @@ function openTost(id){
   $("#t-tostado").value = +t.tostado_g>0 ? Math.round(t.tostado_g) : "";
   $("#t-tostado").placeholder = `Estimado: ${Math.round(t.verde_g*(1-lossNow()))}`;
   $("#t-origen").value = t.origen;
+  $("#t-calidad-box").hidden = !("humedad_tostado" in t);
+  $("#t-humedad").value = t.humedad_tostado ?? "";
+  $("#t-densidad").value = t.densidad_tostado ?? "";
+  calcCalidad();
   const og = origins();
   $("#t-origenes").innerHTML = og.slice(0,4).map(o=>`<button type="button" class="chip" data-o="${esc(o)}" aria-pressed="${o===t.origen}">${esc(o)}</button>`).join("");
   $("#dl-origen").innerHTML = og.map(o=>`<option value="${esc(o)}">`).join("");
@@ -1227,6 +1243,25 @@ function calcTost(){
   f.textContent = sel.length ? `Pedidos: ${kgOf(need)} de ${kgOf(base)} ${out?"tostados":"estimados"} · ${need<=base?`sobran ${fmtG(base-need)}`:`faltan ${fmtG(need-base)}`}` : "";
   f.classList.toggle("over", need>base);
 }
+/* humedad (%) y densidad (g/L): las del verde vienen de Artisan, las del tostado se anotan aquí */
+const numOrNull = (v, dec) => { const n = parseFloat(String(v).replace(",", ".")); return n > 0 ? +n.toFixed(dec) : null; };
+const fmtNum = (n, dec=1) => (+n).toLocaleString("es-CO", {maximumFractionDigits:dec});
+const calidadTxt = t => [t.humedad_tostado > 0 ? `${fmtNum(t.humedad_tostado)} % humedad` : "", t.densidad_tostado > 0 ? `${fmtNum(t.densidad_tostado,0)} g/L` : ""].filter(Boolean).join(" · ");
+function calcCalidad(){
+  const t = tEditing; if(!t) return;
+  const h = numOrNull($("#t-humedad").value, 1), d = numOrNull($("#t-densidad").value, 0);
+  const hv = +t.humedad_verde || 0, dv = +t.densidad_verde || 0;
+  const verde = [hv ? `${fmtNum(hv)} %` : "", dv ? `${fmtNum(dv,0)} g/L` : ""].filter(Boolean).join(" · ");
+  const parts = [];
+  if(verde) parts.push(`Verde (de Artisan): ${verde}`);
+  if(d && dv) parts.push(`la densidad bajó ${pct((1-d/dv)*100)}`);
+  if(h && hv) parts.push(`perdió ${fmtNum(hv-h)} puntos de humedad`);
+  const raro = (h && (h < 0.5 || h > 8)) || (d && (d < 250 || d > 750));
+  $("#t-calidad").textContent = raro ? "Revisa el valor: para café tostado lo normal es 1–5 % de humedad y 300–500 g/L." : parts.join(" · ");
+  $("#t-calidad").classList.toggle("over", !!raro);
+}
+$("#t-humedad").addEventListener("input", calcCalidad);
+$("#t-densidad").addEventListener("input", calcCalidad);
 function restoreTost(id){
   const t = tosts.find(x=>x.id===id); if(t) saveTost(t, {estado: +t.tostado_g>0 ? "completa" : "nueva"});
 }
@@ -1248,7 +1283,8 @@ $("#tform").addEventListener("submit", e=>{
   const out = Math.round(+$("#t-tostado").value || 0);
   if(out && out >= t.verde_g && !confirm("El tostado pesa igual o más que el verde. ¿Guardar así?")) return;
   const ped = [...document.querySelectorAll(".t-ped:checked")].map(i=>i.value);
-  saveTost(t, {tostado_g: out || null, origen: $("#t-origen").value.trim(), notas: $("#t-notas").value.trim(), pedidos: ped, estado: out ? "completa" : "nueva"});
+  const calidad = "humedad_tostado" in t ? {humedad_tostado: numOrNull($("#t-humedad").value, 1), densidad_tostado: numOrNull($("#t-densidad").value, 0)} : {};
+  saveTost(t, {tostado_g: out || null, origen: $("#t-origen").value.trim(), notas: $("#t-notas").value.trim(), pedidos: ped, estado: out ? "completa" : "nueva", ...calidad});
   if($("#t-avanzar").checked) ped.forEach(id=>{ const o = orders.find(x=>x.id===id); if(o && o.estado==="nuevo") persist({...o, estado:"tostando"}); });
   $("#tdlg").close();
 });
