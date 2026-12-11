@@ -13,13 +13,16 @@
     .\herramientas\artisan-sync.ps1 -Vigilar       Se queda revisando cada minuto (lo usa la tarea automática)
     .\herramientas\artisan-sync.ps1 -Instalar      Crea la tarea que lo arranca al iniciar sesión en Windows
     .\herramientas\artisan-sync.ps1 -Desinstalar   Quita esa tarea
+    .\herramientas\artisan-sync.ps1 -Activar       Reanuda el vigilante (habilita la tarea y la arranca)
+    .\herramientas\artisan-sync.ps1 -Desactivar    Pausa el vigilante (lo detiene y no arranca al iniciar sesión)
+    .\herramientas\artisan-sync.ps1 -Estado        Dice si el vigilante está activo o desactivado
 
   La configuración queda en %APPDATA%\CafeDelDormilon\ (fuera del proyecto). La contraseña se guarda
   cifrada con la cuenta de Windows: solo este usuario en este computador puede leerla.
 #>
 param(
   [switch]$Prueba, [switch]$Configurar, [switch]$Todo, [switch]$Vigilar,
-  [switch]$Instalar, [switch]$Desinstalar
+  [switch]$Instalar, [switch]$Desinstalar, [switch]$Activar, [switch]$Desactivar, [switch]$Estado
 )
 $ErrorActionPreference = 'Stop'
 
@@ -261,6 +264,23 @@ if ($Instalar) {
 if ($Desinstalar) {
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
   Write-Log "Tarea '$TaskName' eliminada."
+  return
+}
+if ($Activar -or $Desactivar -or $Estado) {
+  $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  if (-not $task) { Write-Log "La tarea '$TaskName' no está instalada. Corre primero:  .\herramientas\artisan-sync.ps1 -Instalar"; return }
+  if ($Activar) {
+    Enable-ScheduledTask -TaskName $TaskName | Out-Null
+    if ((Get-ScheduledTask -TaskName $TaskName).State -ne 'Running') { Start-ScheduledTask -TaskName $TaskName }
+    Write-Log 'Vigilante ACTIVADO: revisa Artisan cada minuto.'
+  } elseif ($Desactivar) {
+    Disable-ScheduledTask -TaskName $TaskName | Out-Null
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Write-Log 'Vigilante DESACTIVADO: no sube tandas hasta que corras -Activar.'
+  } else {
+    $st = (Get-ScheduledTask -TaskName $TaskName).State
+    Write-Host $(if ($st -eq 'Disabled') { 'Vigilante DESACTIVADO.' } elseif ($st -eq 'Running') { 'Vigilante ACTIVO (corriendo).' } else { "Vigilante habilitado pero detenido (estado: $st). Usa -Activar." })
+  }
   return
 }
 if ($Vigilar) {
