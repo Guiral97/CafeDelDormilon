@@ -116,7 +116,11 @@ const sumO = (o, f) => (o||[]).reduce((a,x)=>a+(+x[f]||0),0);
 const factor = v => +v.excelso_kg>0 ? sumO(v.origen,"kg")/v.excelso_kg*70 : null;
 const tName = t => `Tanda #${t.lote ?? "?"}`;
 const tLabel = t => `${tName(t)} · ${dayLabel(t.fecha)}`;
-const pName = c => { const p = D.P.find(x=>x.codigo===c); return p ? [p.proveedor, p.variedad].filter(Boolean).join(" ") : ""; };
+const isMaq = p => !!p && (p.tipo||"").toLowerCase()==="maquila";
+const maqV = v => !!v && (v.origen||[]).some(o=>isMaq(D.P.find(p=>p.codigo===o.codigo)));      // verde que viene de maquila
+const maqT = t => !!t.lote_verde && maqV(D.V.find(v=>v.codigo===t.lote_verde));
+const dueno = v => { const p = (v.origen||[]).map(o=>D.P.find(x=>x.codigo===o.codigo)).find(isMaq); return p ? (p.cliente||"Sin nombre") : ""; };
+const pName = c => { const p = D.P.find(x=>x.codigo===c); return p ? [isMaq(p) ? "Maquila " + (p.cliente||"") : p.proveedor, p.variedad].filter(Boolean).join(" ").replace(/\s+/g," ").trim() : ""; };
 const vName = c => { const v = D.V.find(x=>x.codigo===c); return v ? [...new Set((v.origen||[]).map(o=>pName(o.codigo)).filter(Boolean))].join(", ") : ""; };
 const kgs = (g, d=1) => num(g/1000, d) + " kg";
 
@@ -153,8 +157,8 @@ function render(){
   const r = route();
   $("#tabs").innerHTML = TABS.map(([k,l])=>`<a href="#${k}" ${r===k?'aria-current="page"':""}>${l}</a>`).join("");
   const mes = today().slice(0,7);
-  const stP = D.P.reduce((a,p)=>a+Math.max(0,availP(p)),0), stV = D.V.reduce((a,v)=>a+Math.max(0,availV(v)),0);
-  const stT = liveT().reduce((a,t)=>a+Math.max(0,availT(t)||0),0), bolsas = D.E.filter(e=>(e.fecha||"").slice(0,7)===mes).reduce((a,e)=>a+(+e.unidades||0),0);
+  const stP = D.P.filter(p=>!isMaq(p)).reduce((a,p)=>a+Math.max(0,availP(p)),0), stV = D.V.filter(v=>!maqV(v)).reduce((a,v)=>a+Math.max(0,availV(v)),0);
+  const stT = liveT().filter(t=>!maqT(t)).reduce((a,t)=>a+Math.max(0,availT(t)||0),0), bolsas = D.E.filter(e=>(e.fecha||"").slice(0,7)===mes).reduce((a,e)=>a+(+e.unidades||0),0);
   $("#flow").innerHTML = [
     ["pergamino","Pergamino", num(stP,1)+" kg", "disponible"],
     ["trilla","Café verde", num(stV/1000,1)+" kg", "sin tostar"],
@@ -180,12 +184,18 @@ function vExist(v){
   D.E.forEach(e=>{ const d = daysFrom(e.vence); if(d!=null && d <= 30 && d >= -60) al.push([`${esc(e.codigo)}: ${e.unidades} bolsas <b>${d<0?"vencidas":"vencen en "+d+" días"}</b>`, ""]); });
   const fac = D.V.map(factor).filter(Boolean), merm = liveT().filter(t=>+t.tostado_g>0 && +t.verde_g>0).slice(0,20).map(t=>1-t.tostado_g/t.verde_g);
   const avg = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
-  v.innerHTML = `<div class="head"><div><h2>${vs.length ? `${num(D.V.reduce((a,x)=>a+Math.max(0,availV(x)),0)/1000,1)} kg de café verde listos para tostar` : "Registra tu primera compra de pergamino"}</h2>
+  const mq = {};   // café de clientes (maquila) por cliente, en kg
+  D.P.filter(isMaq).forEach(p=>{ const c = p.cliente||"Sin nombre"; (mq[c] = mq[c] || {p:0,v:0,t:0}).p += Math.max(0,availP(p)); });
+  D.V.filter(maqV).forEach(x=>{ const c = dueno(x); (mq[c] = mq[c] || {p:0,v:0,t:0}).v += Math.max(0,availV(x))/1000; });
+  liveT().filter(maqT).forEach(t=>{ const c = dueno(D.V.find(x=>x.codigo===t.lote_verde)); (mq[c] = mq[c] || {p:0,v:0,t:0}).t += Math.max(0,availT(t)||0)/1000; });
+  const mqk = Object.keys(mq);
+  v.innerHTML = `<div class="head"><div><h2>${vs.length ? `${num(D.V.filter(x=>!maqV(x)).reduce((a,x)=>a+Math.max(0,availV(x)),0)/1000,1)} kg de café verde propio listos para tostar` : "Registra tu primera compra de pergamino"}</h2>
     <p>Factor de trilla promedio <b>${num(avg(fac),1)}</b> · merma de tueste promedio <b>${merm.length?pct(avg(merm)*100):"—"}</b> (últimas tandas pesadas).</p></div>
     <a class="btn primary" href="#pergamino">Registrar compra</a></div>
   <div class="cols">
     <div class="card"><h3>Café verde por lote</h3>${vs.length ? `<ul class="bars">${vs.map(x=>`<li><span class="n">${esc(x.codigo)} · ${esc(vName(x.codigo)||"—")}</span><span class="v">${kgs(availV(x))}</span><span class="bar"><span style="width:${availV(x)/maxV*100}%"></span></span></li>`).join("")}</ul>` : `<p class="meta">No hay café verde disponible.</p>`}</div>
     <div class="card"><h3>Tostado sin empacar</h3>${ts.length ? `<ul class="bars">${ts.map(t=>`<li><span class="n">${esc(tLabel(t))}${t.lote_verde?" · "+esc(t.lote_verde):""}</span><span class="v">${kgs(availT(t),2)}</span><span class="bar"><span style="width:${availT(t)/maxT*100}%;background:var(--r3)"></span></span></li>`).join("")}</ul>` : `<p class="meta">Todo lo tostado y pesado ya está empacado.</p>`}</div>
+    ${mqk.length ? `<div class="card"><h3>Café de clientes (maquila)</h3><p class="meta">No cuenta en tus existencias: es de ellos.</p><ul class="al">${mqk.map(c=>`<li><span><b>${esc(c)}</b> · ${num(mq[c].p,1)} kg pergamino · ${num(mq[c].v,1)} kg verde · ${num(mq[c].t,2)} kg tostado</span></li>`).join("")}</ul></div>` : ""}
     <div class="card"><h3>Para revisar</h3>${al.length ? `<ul class="al">${al.slice(0,12).map(([a,b])=>`<li><span>${a}</span>${b}</li>`).join("")}</ul>` : `<p class="meta">Nada pendiente.</p>`}</div>
   </div>`;
 }
@@ -194,10 +204,11 @@ function vExist(v){
 const S = {
   P:{tb:"lotes_pergamino", pre:"P", title:"Compras de pergamino", one:"compra", nuevo:"Nueva compra",
     desc:"Cada compra de pergamino seco es un lote de origen. De aquí sale todo lo demás.",
-    fields:[{k:"fecha",l:"Fecha",t:"date",req:1},{k:"proveedor",l:"Finca / productor",req:1},{k:"municipio",l:"Municipio / vereda"},{k:"altitud",l:"Altitud (msnm)",t:"number"},
+    fields:[{k:"fecha",l:"Fecha",t:"date",req:1},{k:"tipo",l:"Tipo",t:"select",o:[["compra","Compra (café nuestro)"],["maquila","Maquila (café de un cliente)"]],req:1,nb:1},
+      {k:"cliente",l:"Cliente (solo maquila)",h:"De quién es el café"},{k:"proveedor",l:"Finca / productor"},{k:"municipio",l:"Municipio / vereda"},{k:"altitud",l:"Altitud (msnm)",t:"number"},
       {k:"variedad",l:"Variedad",list:"dl-var"},{k:"proceso",l:"Proceso",t:"select",o:["Lavado","Honey","Natural","Fermentado anaeróbico","Otro"]},{k:"kg",l:"Pergamino (kg)",t:"number",req:1},
       {k:"precio",l:"Valor total (COP)",t:"number"},{k:"humedad",l:"Humedad (%)",t:"number",h:"Ideal 10–12 %"},{k:"factor",l:"Factor de la muestra",t:"number"},{k:"notas",l:"Notas",t:"area"}],
-    cols:[["Fecha",x=>dayLabel(x.fecha)],["Finca",x=>[x.proveedor,x.municipio].filter(Boolean).join(" · ")],["Variedad · proceso",x=>[x.variedad,x.proceso].filter(Boolean).join(" · ")||"—"],
+    cols:[["Fecha",x=>dayLabel(x.fecha)],["Finca",x=>[isMaq(x)?"Maquila · "+(x.cliente||"sin cliente"):"",x.proveedor,x.municipio].filter(Boolean).join(" · ")],["Variedad · proceso",x=>[x.variedad,x.proceso].filter(Boolean).join(" · ")||"—"],
       ["Pergamino",x=>num(x.kg,1)+" kg"],["Humedad",x=>x.humedad!=null?num(x.humedad,1)+" %":"—"],["$/kg",x=>x.precio&&x.kg?money(x.precio/x.kg):"—"]],
     avail:x=>[availP(x), num(availP(x),1)+" kg"], used:x=>usedP(x.codigo)>0},
   V:{tb:"trillas", pre:"V", title:"Trilla → café verde", one:"trilla", nuevo:"Nueva trilla",
@@ -234,10 +245,10 @@ function vStage(k){
 /* formulario genérico */
 let fk = null, fx = null;
 function openForm(k, x){
-  fk = k; fx = x || null; const s = S[k], d = x || {fecha: today()};
+  fk = k; fx = x || null; const s = S[k], d = x || {fecha: today(), tipo: "compra"};
   const ctl = f => { const val = d[f.k] ?? "";
     if(f.t==="area") return `<textarea name="${f.k}">${esc(val)}</textarea>`;
-    if(f.t==="select") return `<select name="${f.k}"><option value=""></option>${f.o.map(o=>`<option ${String(val)===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
+    if(f.t==="select") return `<select name="${f.k}">${f.nb?"":'<option value=""></option>'}${f.o.map(o=>{ const [v,l] = Array.isArray(o) ? o : [o,o]; return `<option value="${esc(v)}" ${String(val)===v?"selected":""}>${esc(l)}</option>`; }).join("")}</select>`;
     return `<input name="${f.k}" type="${f.t||"text"}" ${f.t==="number"?'step="any" inputmode="decimal"':""} ${f.list?`list="${f.list}"`:""} value="${esc(val)}" autocomplete="off">`; };
   const code = x ? x.codigo : nextCode(s.pre, d.fecha, D[k].map(r=>r.codigo));
   $("#frm").innerHTML = `<h2>${x ? "Editar " + esc(x.codigo) : s.nuevo}</h2><p class="meta">${x ? "" : "Código: " + esc(code)}</p><div class="grid">${s.fields.map(f=>
@@ -281,6 +292,10 @@ $("#frm").onsubmit = async e=>{
     if(f.req && !raw) return err.textContent = "Falta: " + f.l;
     row[f.k] = f.t==="number" ? readNum(raw) : raw === "" && (f.t==="date") ? null : raw;
   }
+  if(fk==="P"){
+    if(row.tipo==="maquila"){ if(!row.cliente) return err.textContent = "Falta: Cliente"; row.precio = null; }
+    else { if(!row.proveedor) return err.textContent = "Falta: Finca / productor"; row.cliente = ""; }
+  }
   const of = s.fields.find(f=>f.t==="orig");
   if(of){
     const list = [...F.querySelectorAll(".orow")].map(r=>({id:r.querySelector(".oid").value, a:+(r.querySelector(".oid").selectedOptions[0]?.dataset.a||0), q:readNum(r.querySelector(".oq").value)})).filter(o=>o.id||o.q);
@@ -296,7 +311,11 @@ $("#frm").onsubmit = async e=>{
   row.id = fx ? fx.id : uuid();
   row.codigo = fx ? fx.codigo : nextCode(s.pre, row.fecha, D[fk].map(r=>r.codigo));
   row.ultimo_cambio_por = me;
-  const {error} = await sb.from(s.tb).upsert(row);
+  let {error} = await sb.from(s.tb).upsert(row);
+  if(error && fk==="P" && /tipo|cliente/.test(error.message)){   // columnas de maquila todavía no existen en Supabase
+    if(row.tipo==="maquila") return err.textContent = "Falta correr supabase/almacen.sql (columnas de maquila) en Supabase → SQL Editor.";
+    delete row.tipo; delete row.cliente; ({error} = await sb.from(s.tb).upsert(row));
+  }
   if(error) return err.textContent = "No se pudo guardar: " + error.message;
   $("#dlg").close(); flash(`${row.codigo} guardado.`); load(fk);
 };
@@ -381,7 +400,7 @@ function down(n, seen=new Set()){
 const LBL = {P:"PERGAMINO", V:"VERDE", T:"TUESTE", E:"EMPAQUE", O:"PEDIDO"};
 function nodeTxt(n){
   const x = n.x;
-  if(n.k==="P") return [x.proveedor, x.municipio, x.altitud?x.altitud+" msnm":"", x.variedad, x.proceso, num(x.kg,1)+" kg", x.humedad!=null?`humedad ${num(x.humedad,1)} %`:""];
+  if(n.k==="P") return [isMaq(x)?"Maquila · "+(x.cliente||"sin cliente"):"", x.proveedor, x.municipio, x.altitud?x.altitud+" msnm":"", x.variedad, x.proceso, num(x.kg,1)+" kg", x.humedad!=null?`humedad ${num(x.humedad,1)} %`:""];
   if(n.k==="V") return [num(x.excelso_kg,1)+" kg excelso", factor(x)?"factor "+num(factor(x),1):"", x.humedad!=null?`humedad ${num(x.humedad,1)} %`:"", x.densidad!=null?`${num(x.densidad,0)} g/L`:""];
   if(n.k==="T") return [x.titulo && !["Perfil de tueste","Tostado en la app"].includes(x.titulo) ? x.titulo : "", x.nivel, `${num(x.verde_g,0)} → ${+x.tostado_g>0?num(x.tostado_g,0)+" g":"sin pesar"}`, x.duracion_s?mmss(x.duracion_s)+" min":"", x.fuente==="app"?"tostada en la app":"Artisan"];
   if(n.k==="E") return [`${x.unidades} × ${x.presentacion}`, x.molienda, "vence " + dayLabel(x.vence)];
@@ -398,7 +417,9 @@ function ficha(u){
   const P = [], T = []; const walk = n => { if(n.k==="P") P.push(n.x); if(n.k==="T") T.push(n.x); n.kids.forEach(walk); }; walk(u);
   if(!P.length) return "";
   const uq = a => [...new Set(a.filter(Boolean))].join(", "), alt = P.map(p=>p.altitud).filter(Boolean);
-  const L = [`Café del Dormilón · lote ${u.k==="T" ? tName(u.x) : u.x.codigo}`, `Origen: ${uq(P.map(p=>[p.proveedor,p.municipio].filter(Boolean).join(", ")))}`];
+  const L = [`Café del Dormilón · lote ${u.k==="T" ? tName(u.x) : u.x.codigo}`];
+  const og = uq(P.map(p=>[p.proveedor,p.municipio].filter(Boolean).join(", "))); if(og) L.push("Origen: " + og);
+  if(P.some(isMaq)) L.push("Maquila para: " + uq(P.filter(isMaq).map(p=>p.cliente)));
   if(alt.length) L.push(`Altitud: ${Math.min(...alt)===Math.max(...alt) ? alt[0] : Math.min(...alt)+"–"+Math.max(...alt)} msnm`);
   if(uq(P.map(p=>p.variedad))) L.push("Variedad: " + uq(P.map(p=>p.variedad)));
   if(uq(P.map(p=>p.proceso))) L.push("Proceso: " + uq(P.map(p=>p.proceso)));

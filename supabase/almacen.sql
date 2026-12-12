@@ -97,3 +97,8 @@ begin
     end if;
   end loop;
 end $$;
+
+-- ---------- maquila: café de un cliente que procesamos (no es compra propia) ----------
+-- tipo: 'compra' (café nuestro) o 'maquila' (café de un cliente); cliente: a quién pertenece
+alter table public.lotes_pergamino add column if not exists tipo    text not null default 'compra';
+alter table public.lotes_pergamino add column if not exists cliente text not null default '';
