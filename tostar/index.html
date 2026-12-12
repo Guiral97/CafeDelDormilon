@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tostar · Café del Dormilón</title>
+<link rel="icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
+<meta name="theme-color" content="#2B1A12">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../comun/comun.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<style>
+body{background:var(--bg)}
+/* barra */
+.bar{background:var(--band);color:var(--band-ink)}
+.bar-in{max-width:1500px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar a.back{color:var(--band-muted);text-decoration:none;font-weight:700;min-height:44px;display:inline-flex;align-items:center}
+.bar h1{font:400 1.5rem/1 "Young Serif",Georgia,serif;margin-right:auto}
+.pill{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:999px;background:var(--tile);font-weight:700;font-size:.88rem}
+.pill i{width:10px;height:10px;border-radius:50%;background:#8a7562}
+.pill.on i{background:#9DBB6A;box-shadow:0 0 0 3px rgba(157,187,106,.25)}
+.pill.sim i{background:#E3712F}
+.pill.bad i{background:#e0473a}
+.bar .btn{color:var(--band-ink);border-color:#5a4232}
+/* lecturas */
+.wrap{max-width:1500px;margin:0 auto;padding:14px 16px 40px}
+.reads{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.rd{background:var(--band);color:var(--band-ink);border-radius:16px;padding:10px 14px;display:flex;flex-direction:column;gap:2px}
+.rd .k{color:var(--band-muted)}
+.rd b{font:400 clamp(1.6rem,4vw,2.8rem)/1.05 "Young Serif",Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rd small{color:var(--band-muted);font-size:.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd.bt b{color:#F3A26F}.rd.et b{color:#B9D48C}
+.rd.stale b{opacity:.35}
+@media(max-width:820px){.reads{grid-template-columns:repeat(2,minmax(0,1fr))}.rd.time{grid-column:1/-1}}
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:10px}
+.ph{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:.85rem;font-weight:700;display:flex;justify-content:space-between;gap:6px}
+.ph span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
+.ph.on{border-color:var(--ember);box-shadow:inset 0 -3px 0 var(--ember)}
+</style>
+</head>
+<body>
+<header class="bar"><div class="bar-in">
+  <a class="back" href="../">← App</a>
+  <h1>Tostar</h1>
+  <span class="pill" id="pill"><i></i><span id="pill-t">Sin sensores</span></span>
+  <button class="btn small" id="b-sens">Sensores</button>
+  <a class="btn small" href="../almacen/">Almacén</a>
+</div></header>
+
+<div class="wrap">
+  <div class="msg" id="draft" hidden></div>
+  <section class="reads" aria-live="off">
+    <div class="rd bt" id="rd-bt"><span class="k">Grano (BT)</span><b id="v-bt">—</b><small id="v-bt-s">&nbsp;</small></div>
+    <div class="rd et" id="rd-et"><span class="k">Aire (ET)</span><b id="v-et">—</b><small id="v-et-s">&nbsp;</small></div>
+    <div class="rd"><span class="k">Subida</span><b id="v-ror">—</b><small>°C por minuto</small></div>
+    <div class="rd time"><span class="k" id="v-time-k">Tiempo</span><b id="v-time">0:00</b><small id="v-time-s">Precalentando</small></div>
+    <div class="rd"><span class="k">Referencia</span><b id="v-ref">—</b><small id="v-ref-s">Sin perfil de fondo</small></div>
+  </section>
+  <div class="phases" id="phases">
+    <div class="ph" data-p="0"><span>Secado</span><span id="ph0">—</span></div>
+    <div class="ph" data-p="1"><span>Maillard</span><span id="ph1">—</span></div>
+    <div class="ph" data-p="2"><span>Desarrollo</span><span id="ph2">—</span></div>
+  </div>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;margin-top:14px;align-items:start}
+@media(max-width:1000px){.main{grid-template-columns:minmax(0,1fr)}}
+.chartbox{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px 10px 6px;position:relative}
+#cv{display:block;width:100%;height:clamp(320px,58vh,640px)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.82rem;font-weight:600;color:var(--muted);padding:4px 6px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:14px;height:3px;border-radius:2px}
+.legend i.dash{background:none;border-top:2px dashed var(--muted);height:0}
+.hint-over{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;color:var(--muted);font-weight:700;text-align:center;padding:30px}
+</style>
+  <div class="main">
+    <section class="chartbox">
+      <canvas id="cv" aria-label="Curva del tueste en vivo: temperatura del grano, del aire y la subida por minuto"></canvas>
+      <div class="hint-over" id="cv-hint">Precalienta la tostadora. Cuando cargues el café, toca «Carga» o la barra espaciadora.</div>
+      <div class="legend"><span><i style="background:var(--ember)"></i>Grano (BT)</span><span><i style="background:var(--green)"></i>Aire (ET)</span><span><i class="dash"></i>Subida/min</span><span><i style="background:var(--muted);opacity:.45"></i>Referencia</span><span><i style="background:var(--accent)"></i>Fuego</span><span><i style="background:var(--blue)"></i>Aire</span></div>
+    </section>
+
+<style>
+.ctrl{display:flex;flex-direction:column;gap:12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px}
+.box h2{font-size:.75rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.box label:first-of-type{margin-top:4px}
+.evs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ev{min-height:56px;border-radius:14px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);font:800 1rem Figtree,sans-serif;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.ev small{font-weight:600;font-size:.75rem;color:var(--muted)}
+.ev.next{background:var(--ember);border-color:var(--ember);color:var(--ember-ink)}
+.ev.next small{color:inherit;opacity:.8}
+.ev.done{opacity:.55}
+.ev.big{grid-column:1/-1;min-height:64px;font-size:1.15rem}
+.ev:disabled{opacity:.35;cursor:not-allowed}
+.lvl{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:6px}
+.lvl button{min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);font:700 .9rem Figtree,sans-serif;cursor:pointer;padding:0}
+.lvl button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#2B1A12}
+.lvl.air button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.row{display:flex;gap:8px;align-items:center;margin-top:10px}
+.row input{flex:1}
+.small-note{font-size:.82rem;color:var(--muted);margin:6px 0 0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.msg{padding:12px 14px;border-radius:12px;background:var(--card);border:1.5px solid var(--accent);margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.msg span{flex:1 1 240px;font-weight:600}
+</style>
+    <aside class="ctrl">
+      <div class="box" id="setup">
+        <h2>Antes de cargar</h2>
+        <label for="s-lote">Lote de café verde</label>
+        <select id="s-lote"><option value="">Cargando lotes…</option></select>
+        <p class="small-note" id="s-lote-s"></p>
+        <div class="two">
+          <div><label for="s-verde">Café verde (g)</label><input id="s-verde" type="number" inputmode="numeric" min="0" step="10" value="2000"></div>
+          <div><label for="s-alarm">Avisar al llegar a (°C)</label><input id="s-alarm" inputmode="decimal" placeholder="Ej. 150, 196"></div>
+        </div>
+        <label for="s-titulo">Nombre del tueste</label>
+        <input id="s-titulo" placeholder="Ej. San Luis medio" autocomplete="off">
+        <label for="s-ref">Perfil de referencia</label>
+        <select id="s-ref"><option value="">Sin referencia</option></select>
+      </div>
+
+      <div class="box">
+        <h2>Eventos <span class="meta" style="text-transform:none;letter-spacing:0">· barra espaciadora = siguiente</span></h2>
+        <p class="small-note" id="run-sum" hidden></p>
+        <div class="evs" id="evs"></div>
+        <div class="row"><button class="btn small ghost" id="b-undo" disabled>Deshacer último</button><button class="btn small ghost" id="b-reset" hidden>Cancelar tueste</button></div>
+      </div>
+
+      <div class="box">
+        <h2>Fuego <span class="meta" id="gas-v" style="text-transform:none;letter-spacing:0"></span></h2>
+        <div class="lvl" id="lv-gas"></div>
+        <h2 style="margin-top:12px">Aire <span class="meta" id="aire-v" style="text-transform:none;letter-spacing:0"></span></h2>
+        <div class="lvl air" id="lv-aire"></div>
+        <form class="row" id="f-nota"><input id="nota" placeholder="Anotar algo en la curva" autocomplete="off" aria-label="Nota"><button class="btn small">Anotar</button></form>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<dialog id="d-sens">
+  <form id="f-sens" style="padding:18px">
+    <h2 class="serif" style="font-size:1.6rem">Sensores</h2>
+    <p class="meta">Tus termocuplas van a un TMP1101 conectado a un VINT Hub. Elige cómo llega la señal al navegador.</p>
+    <label class="lbl">Conexión</label>
+    <div class="evs" id="modes">
+      <button type="button" class="chip" data-m="net" aria-pressed="false">Phidget Network Server</button>
+      <button type="button" class="chip" data-m="usb" aria-pressed="false">USB directo (Chrome)</button>
+      <button type="button" class="chip" data-m="sim" aria-pressed="false">Simulador</button>
+      <button type="button" class="chip" data-m="off" aria-pressed="false">Apagado</button>
+    </div>
+    <div id="net-box">
+      <div class="two"><div><label for="c-host">Equipo</label><input id="c-host" value="localhost"></div><div><label for="c-port">Puerto</label><input id="c-port" type="number" value="8989"></div></div>
+      <p class="small-note">En el Panel de control de Phidget → Network Server: actívalo y deja encendido el «Web Server» (puerto 8989 en Windows).</p>
+    </div>
+    <div class="two">
+      <div><label for="c-hub">Puerto del hub (TMP1101)</label><input id="c-hub" type="number" min="0" max="5" value="0"></div>
+      <div><label for="c-serial">Serie del hub (opcional)</label><input id="c-serial" type="number" placeholder="Cualquiera"></div>
+      <div><label for="c-bt">Canal del grano (BT)</label><select id="c-bt"><option>0</option><option>1</option><option>2</option><option>3</option></select></div>
+      <div><label for="c-et">Canal del aire (ET)</label><select id="c-et"><option>0</option><option>1</option><option>2</option><option>3</option></select></div>
+      <div><label for="c-tc">Tipo de termocupla</label><select id="c-tc"><option>K</option><option>J</option><option>T</option><option>E</option></select></div>
+      <div><label for="c-sim">Velocidad del simulador</label><select id="c-sim"><option value="1">Real (1×)</option><option value="4">Rápido (4×)</option><option value="10">Muy rápido (10×)</option></select></div>
+    </div>
+    <p class="small-note" id="c-live">Con los sensores conectados ves aquí qué marca cada canal. Si están al revés, cambia los canales.</p>
+    <p class="small-note" id="c-err" style="color:var(--ember)"></p>
+    <div class="row"><button class="btn primary" id="c-go" type="submit">Conectar</button><button class="btn ghost" type="button" id="c-close">Cerrar</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-save">
+  <form id="f-save" style="padding:18px">
+    <h2 class="serif" style="font-size:1.6rem">Guardar tanda</h2>
+    <p class="meta" id="sv-info"></p>
+    <div class="two">
+      <div><label for="sv-tost">Tostado que salió (g)</label><input id="sv-tost" type="number" inputmode="numeric" min="0" step="1"></div>
+      <div><label for="sv-nivel">Nivel</label><select id="sv-nivel"><option value="">—</option><option>Claro</option><option>Medio</option><option>Medio-oscuro</option><option>Oscuro</option></select></div>
+      <div><label for="sv-hum">Humedad del tostado (%)</label><input id="sv-hum" inputmode="decimal" placeholder="Opcional"></div>
+      <div><label for="sv-den">Densidad del tostado (g/L)</label><input id="sv-den" inputmode="numeric" placeholder="Opcional"></div>
+    </div>
+    <p class="small-note" id="sv-merma"></p>
+    <label for="sv-notas">Notas</label>
+    <textarea id="sv-notas" placeholder="Cómo salió, color, olor…"></textarea>
+    <p class="small-note">Si todavía no lo pesas, guárdala igual: queda como «Falta pesar» en la app y la completas allá.</p>
+    <p class="small-note" id="sv-err" style="color:var(--ember)"></p>
+    <div class="row"><button class="btn primary" id="sv-go" type="submit">Guardar tanda</button><button class="btn ghost" type="button" id="sv-discard">Descartar</button><button class="btn ghost" type="button" id="sv-later">Seguir viendo</button></div>
+  </form>
+</dialog>
+
+<script src="../comun/comun.js"></script>
+<script>
+{
+/* ================= estado ================= */
+const CFG_KEY = "tostar-config", DRAFT_KEY = "tostar-borrador", REF_KEY = "tostar-ref";
+const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
+const saveCfg = () => { try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch{} };
+
+const R = { bt:null, et:null, seenBt:0, seenEt:0 };   // lecturas en vivo
+let run = null;   // tueste en curso: {t0, s:[{t,bt,et,ror}], ev:{}, ctl:[], notes:[], gas, aire, done, setup}
+let ref = null, refRows = [], lots = [], alarmsFired = new Set(), wake = null;
+const EVS = [
+  {k:"charge", l:"Carga",      key:"C", big:true},
+  {k:"dry",    l:"Secado",     key:"S"},
+  {k:"fcs",    l:"1er crack",  key:"1"},
+  {k:"fce",    l:"Fin 1C",     key:"F"},
+  {k:"scs",    l:"2º crack",   key:"2"},
+  {k:"drop",   l:"Descarga",   key:"D", big:true}
+];
+const SEQ = ["charge","dry","fcs","drop"];   // lo que recorre la barra espaciadora
+const GAS = [0,20,40,60,80,100], AIRE = [0,20,40,60,80,100];
+const now = () => Date.now();
+const tNow = () => run ? (now()-run.t0)/1000 : 0;
+
+/* ================= conexión a los sensores ================= */
+let phConn = null, phChans = [], sim = null;
+function loadScript(src){ return new Promise((ok, ko)=>{ if(document.querySelector(`script[src="${src}"]`)) return ok();
+  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = ()=>ko(new Error("No se pudo descargar la librería de Phidget")); document.head.appendChild(s); }); }
+async function disconnect(){
+  if(sim){ clearInterval(sim.iv); sim = null; }
+  for(const ch of phChans){ try{ await ch.close(); }catch{} }
+  phChans = [];
+  if(phConn){ try{ phConn.close(); }catch{} try{ phConn.delete && phConn.delete(); }catch{} phConn = null; }
+  R.bt = R.et = null;
+}
+async function connect(fromClick){
+  await disconnect();
+  $("#c-err").textContent = "";
+  if(cfg.mode==="off"){ setPill(); return; }
+  if(cfg.mode==="sim"){ startSim(); setPill(); return; }
+  setPill("Conectando…");
+  try{
+    const lib = "https://unpkg.com/phidget22@3.27.1/browser/phidget22.min.js";
+    if(cfg.mode==="usb"){
+      if(!("usb" in navigator)) throw new Error("Este navegador no tiene acceso USB. Usa Chrome o Edge, o el Network Server.");
+      const libReady = loadScript(lib);
+      await libReady;
+      phConn = new phidget22.USBConnection();
+      if(fromClick){ try{ await phConn.requestWebUSBDeviceAccess(); }catch(e){ /* ya tenía permiso o lo cerraron */ } }
+      await phConn.connect();
+    } else {
+      await loadScript(lib);
+      phConn = new phidget22.NetworkConnection(+cfg.port || 8989, cfg.host || "localhost");
+      phConn.onDisconnect = () => setPill("Se perdió el Network Server", "bad");
+      await phConn.connect();
+    }
+    for(const [key, chn] of [["bt", +cfg.bt], ["et", +cfg.et]]){
+      const ch = new phidget22.TemperatureSensor();
+      if(cfg.serial) ch.setDeviceSerialNumber(+cfg.serial);
+      ch.setHubPort(+cfg.hub); ch.setChannel(chn);
+      ch.onAttach = async () => {
+        try{ await ch.setThermocoupleType(phidget22.ThermocoupleType[cfg.tc] ?? phidget22.ThermocoupleType.K); }catch{}
+        try{ await ch.setDataInterval(Math.max(ch.getMinDataInterval(), 250)); }catch{}
+        setPill();
+      };
+      ch.onDetach = () => setPill("Sensor desconectado", "bad");
+      ch.onTemperatureChange = v => { R[key] = v; R[key==="bt"?"seenBt":"seenEt"] = now(); };
+      ch.onError = (code, d) => { if(/range|saturat|open/i.test(d||"")){ R[key] = null; } };
+      phChans.push(ch);
+      await ch.open(6000);
+    }
+    setPill();
+  }catch(e){
+    const m = String(e && e.message || e);
+    $("#c-err").textContent = cfg.mode==="net"
+      ? `No se pudo conectar (${m}). Revisa que el Phidget Network Server y su Web Server estén activos en ${cfg.host}:${cfg.port}, y que el TMP1101 esté en el puerto ${cfg.hub} del hub.`
+      : `No se pudo abrir por USB (${m}). Si Artisan o el Network Server están usando el hub, ciérralos o usa el modo Network Server.`;
+    setPill("Error de sensores", "bad");
+    if(!$("#d-sens").open) flash("No se pudieron leer los sensores. Abre «Sensores».");
+  }
+}
+function setPill(text, cls){
+  const p = $("#pill");
+  const live = cfg.mode!=="off" && R.bt!=null;
+  p.className = "pill " + (cls || (cfg.mode==="sim" ? "sim" : live ? "on" : ""));
+  $("#pill-t").textContent = text || ({off:"Sin sensores", sim:"Simulador", net:"Phidget (red)", usb:"Phidget (USB)"}[cfg.mode] + (cfg.mode!=="off"&&cfg.mode!=="sim"&&!live?" · esperando":""));
+}
+
+/* simulador: tambor con inercia; responde al fuego y al aire */
+function startSim(){
+  const st = {drum:205, air:215, bean:25, probe:200, charged:false};
+  const sp = +cfg.sim || 1, dt = 0.25;
+  sim = {st, iv:setInterval(()=>{
+    const gas = run && run.gas!=null ? run.gas : 60, aire = run && run.aire!=null ? run.aire : 40;
+    if(run && !run.done && !st.charged){ st.charged = true; st.bean = 24; st.air -= 45; st.drum -= 25; }
+    if(run && run.done && st.charged){ st.charged = false; st.bean = st.probe = st.drum; }
+    const target = 120 + gas*1.55 - aire*0.25;
+    st.drum += (target - st.drum) * 0.012 * dt - (st.charged ? (st.drum-st.bean)*0.0012*dt : 0);
+    st.air += ((st.drum + 12 - aire*0.08) - st.air) * 0.08 * dt;
+    if(st.charged){
+      const fc = st.bean > 196 && st.bean < 205 ? -0.006 : 0;   // el primer crack frena un poco la subida
+      st.bean += ((st.drum - st.bean) * (0.0038 + aire*0.00001) + fc*(st.drum-st.bean)) * dt;
+      st.probe += (st.bean - st.probe) * Math.min(1, 0.09*dt);
+    } else st.probe += (st.drum - 8 - st.probe) * 0.05 * dt;
+    R.bt = st.probe + (Math.random()-.5)*0.3; R.et = st.air + (Math.random()-.5)*0.6;
+    R.seenBt = R.seenEt = now();
+  }, 250/sp)};
+}
+
+/* ================= muestreo (cada segundo) ================= */
+let lastTick = 0;
+setInterval(tick, 50);
+function tick(){
+  const sp = cfg.mode==="sim" ? (+cfg.sim||1) : 1;
+  if(now() - lastTick < 1000/sp) return;
+  lastTick = now();
+  if(run && !run.done && R.bt!=null){
+    const t = Math.round(sp===1 ? tNow() : (run.s.length ? run.s[run.s.length-1].t + 1 : 0));
+    if(sp!==1) run.t0 = now() - t*1000;   // en simulador acelerado, el reloj avanza con las muestras
+    if(!run.s.length || t > run.s[run.s.length-1].t){
+      run.s.push({t, bt:+R.bt.toFixed(1), et:R.et==null?null:+R.et.toFixed(1), ror:null});
+      calcRor(); detectTP(); checkAlarms();
+    }
+  }
+  draw(); readouts();
+  if(run && now() - (run.savedAt||0) > 5000) saveDraft();
+}
+function calcRor(){
+  const s = run.s, i = s.length-1, p = s[i];
+  let j = i; while(j>0 && p.t - s[j].t < 30) j--;
+  const raw = p.t > s[j].t ? (p.bt - s[j].bt) / (p.t - s[j].t) * 60 : null;
+  const prev = i>0 ? s[i-1].ror : null;
+  p.ror = raw==null ? null : prev==null ? raw : prev*0.7 + raw*0.3;
+}
+function detectTP(){
+  const s = run.s; if(run.ev.tp!=null || s.length < 20) return;
+  let mi = 0; s.forEach((p,i)=>{ if(p.bt < s[mi].bt) mi = i; });
+  if(s[s.length-1].bt > s[mi].bt + 2 && s[mi].t > 10){ run.ev.tp = s[mi].t; }
+}
+function alarmsList(){ return ($("#s-alarm").value||"").split(/[;,\s]+/).map(readNum).filter(n=>n>0); }
+function checkAlarms(){
+  const bt = run.s[run.s.length-1].bt;
+  alarmsList().forEach(a=>{ if(bt >= a && !alarmsFired.has(a) && run.ev.tp!=null){ alarmsFired.add(a); beep(); flash(`El grano llegó a ${num(a,0)} °C`, 6000); } });
+}
+let actx = null;
+function beep(){
+  try{
+    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    [0, .25, .5].forEach(d=>{ const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = 880; g.gain.value = .15; o.connect(g); g.connect(actx.destination);
+      o.start(actx.currentTime+d); o.stop(actx.currentTime+d+.15); });
+  }catch{}
+}
+
+/* ================= eventos del tueste ================= */
+function nextEv(){ if(!run || run.done) return "charge"; return SEQ.find(k=>run.ev[k]==null) || null; }
+function mark(k){
+  if(k==="charge"){
+    if(run && !run.done) return;
+    if(R.bt==null){ flash("No hay lectura del grano. Revisa «Sensores» o usa el simulador."); return; }
+    if(run && run.done && !run.saved && !confirm("La tanda anterior no se ha guardado. ¿Empezar otra y perderla?")) return;
+    const gas = run ? run.gas : pre.gas, aire = run ? run.aire : pre.aire;
+    run = {t0:now(), s:[], ev:{charge:0}, ctl:[], notes:[], gas, aire, done:false, setup:readSetup(), chargeBt:+R.bt.toFixed(1)};
+    if(gas!=null) run.ctl.push({t:0,k:"gas",v:gas});
+    if(aire!=null) run.ctl.push({t:0,k:"aire",v:aire});
+    alarmsFired = new Set();
+    try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)(); actx.resume(); }catch{}
+    if(navigator.wakeLock) navigator.wakeLock.request("screen").then(w=>wake=w).catch(()=>{});
+    $("#setup").querySelectorAll("input,select").forEach(e=>e.disabled = true);
+    lastTick = 0;
+  } else {
+    if(!run || run.done || run.ev[k]!=null) return;
+    const t = run.s.length ? run.s[run.s.length-1].t : Math.round(tNow());
+    run.ev[k] = t;
+    if(k==="drop"){ run.done = true; if(wake){ wake.release().catch(()=>{}); wake = null; } openSave(); }
+  }
+  saveDraft(); renderEvs(); draw(); readouts();
+}
+function undo(){
+  if(!run) return;
+  const order = ["drop","scs","fce","fcs","dry"].filter(k=>run.ev[k]!=null);
+  if(order.length){ const k = order[0]; delete run.ev[k]; if(k==="drop"){ run.done = false; $("#d-save").close(); } }
+  saveDraft(); renderEvs(); draw();
+}
+function resetRun(){
+  if(run && !run.saved && run.s.length > 5 && !confirm("¿Cancelar este tueste? Se pierde la curva.")) return;
+  run = null; clearDraft();
+  $("#setup").querySelectorAll("input,select").forEach(e=>e.disabled = false);
+  renderEvs(); draw(); readouts();
+}
+function renderEvs(){
+  const nx = nextEv();
+  $("#evs").innerHTML = EVS.map(e=>{
+    const t = run && run.ev[e.k]!=null ? mmss(run.ev[e.k]) : "";
+    const dis = e.k==="charge" ? (run && !run.done) : (!run || run.done);
+    return `<button type="button" class="ev ${e.big?"big":""} ${e.k===nx?"next":""} ${t?"done":""}" data-k="${e.k}" ${dis?"disabled":""}>${e.l}<small>${t || "tecla " + e.key}</small></button>`;
+  }).join("");
+  $("#b-undo").disabled = !run || !["dry","fcs","fce","scs","drop"].some(k=>run.ev[k]!=null);
+  $("#b-reset").hidden = !run;
+  $("#cv-hint").hidden = !!run;
+  const roasting = !!run && !run.done;
+  $("#setup").hidden = roasting;
+  $("#run-sum").hidden = !run;
+  if(run){ const st = run.setup; $("#run-sum").textContent = [st.lote_verde || "Sin lote", num(st.verde_g,0) + " g", st.titulo, ref ? "ref. " + refName(ref) : ""].filter(Boolean).join(" · "); }
+}
+$("#evs").onclick = e => { const b = e.target.closest(".ev"); if(b && !b.disabled) mark(b.dataset.k); };
+$("#b-undo").onclick = undo;
+$("#b-reset").onclick = resetRun;
+
+/* fuego y aire */
+function setCtl(k, v){
+  pre[k] = v; if(run) run[k] = v;
+  if(run && !run.done){ run.ctl.push({t:Math.round(tNow()), k, v}); saveDraft(); }
+  renderLv(); draw();
+}
+const pre = {gas:null, aire:null};
+function renderLv(){
+  const g = run ? run.gas : pre.gas, a = run ? run.aire : pre.aire;
+  $("#lv-gas").innerHTML = GAS.map(v=>`<button type="button" data-v="${v}" aria-pressed="${g===v}">${v}</button>`).join("");
+  $("#lv-aire").innerHTML = AIRE.map(v=>`<button type="button" data-v="${v}" aria-pressed="${a===v}">${v}</button>`).join("");
+  $("#gas-v").textContent = g==null ? "· sin anotar" : `· ${g} %`;
+  $("#aire-v").textContent = a==null ? "· sin anotar" : `· ${a} %`;
+}
+$("#lv-gas").onclick = e => { const b = e.target.closest("button"); if(b) setCtl("gas", +b.dataset.v); };
+$("#lv-aire").onclick = e => { const b = e.target.closest("button"); if(b) setCtl("aire", +b.dataset.v); };
+$("#f-nota").onsubmit = e => {
+  e.preventDefault(); const v = $("#nota").value.trim(); if(!v) return;
+  if(!run || run.done){ flash("Las notas se anotan durante el tueste."); return; }
+  run.notes.push({t:Math.round(tNow()), v}); $("#nota").value = ""; saveDraft(); draw();
+};
+
+addEventListener("keydown", e=>{
+  if(e.target.closest("input,textarea,select") || document.querySelector("dialog[open]")) return;
+  if(e.code==="Space"){ e.preventDefault(); const k = nextEv(); if(k) mark(k); return; }
+  const ev = EVS.find(x=>x.key===e.key.toUpperCase()); if(ev){ e.preventDefault(); mark(ev.k); return; }
+  if(e.key==="ArrowUp"||e.key==="ArrowDown"){ e.preventDefault();
+    const cur = (run?run.gas:pre.gas) ?? 60, i = GAS.indexOf(cur), n = GAS[Math.max(0, Math.min(GAS.length-1, (i<0?3:i) + (e.key==="ArrowUp"?1:-1)))];
+    setCtl("gas", n); }
+});
+addEventListener("beforeunload", e=>{ if(run && !run.saved && run.s.length > 5){ saveDraft(); e.preventDefault(); e.returnValue = ""; } });
+
+/* ================= lecturas y fases ================= */
+function readouts(){
+  const stale = k => cfg.mode!=="off" && now() - R[k==="bt"?"seenBt":"seenEt"] > 4000;
+  const f = v => v==null ? "—" : v.toFixed(1).replace(".", ",") + "°";
+  $("#v-bt").textContent = f(R.bt); $("#v-et").textContent = f(R.et);
+  $("#rd-bt").classList.toggle("stale", stale("bt")); $("#rd-et").classList.toggle("stale", stale("et"));
+  $("#v-bt-s").textContent = run ? `Carga a ${num(run.chargeBt,0)}°` + (run.ev.tp!=null ? ` · retorno ${mmss(run.ev.tp)}` : "") : (R.bt!=null ? "En vivo" : "Sin lectura");
+  $("#v-et-s").textContent = R.et!=null && R.bt!=null ? `${num(R.et - R.bt,0)}° sobre el grano` : " ";
+  const last = run && run.s.length ? run.s[run.s.length-1] : null;
+  $("#v-ror").textContent = last && last.ror!=null && run.ev.tp!=null ? last.ror.toFixed(1).replace(".", ",") : "—";
+  const t = run ? (run.done ? run.ev.drop : (last ? last.t : 0)) : 0;
+  $("#v-time").textContent = mmss(t);
+  $("#v-time-k").textContent = run && run.done ? "Duración" : "Tiempo";
+  $("#v-time-s").textContent = !run ? (R.bt!=null ? "Precalentando" : "Esperando sensores") : run.done ? "Tanda terminada" : `${num(run.setup.verde_g/1000,2)} kg cargados`;
+  // fases: secado (carga → secado), maillard (secado → 1er crack), desarrollo (1er crack → descarga)
+  const ev = run ? run.ev : {}, end = t || 0;
+  const seg = [[0, ev.dry], [ev.dry, ev.fcs], [ev.fcs, ev.drop]];
+  let on = -1;
+  seg.forEach(([a,b],i)=>{
+    const el = $("#ph"+i);
+    if(a==null || !run){ el.textContent = "—"; return; }
+    const stop = b!=null ? b : end, dur = stop - a;
+    if(b==null && on<0) on = i;
+    el.textContent = `${mmss(dur)} · ${end ? pct(dur/end*100) : "—"}`;
+  });
+  $$(".ph").forEach((p,i)=>p.classList.toggle("on", run && !run.done && i===on));
+  // referencia
+  if(ref && ref.curva){
+    const c = ref.curva;
+    if(run && last){
+      const rb = interp(c, last.t);
+      $("#v-ref").textContent = rb==null ? "—" : (last.bt - rb >= 0 ? "+" : "") + (last.bt - rb).toFixed(1).replace(".", ",") + "°";
+    } else $("#v-ref").textContent = "—";
+    const e = c.ev||{};
+    $("#v-ref-s").textContent = [refName(ref), e.fcs!=null?`1C ${mmss(e.fcs)}`:"", e.drop!=null?`descarga ${mmss(e.drop)}`:""].filter(Boolean).join(" · ");
+  } else { $("#v-ref").textContent = "—"; $("#v-ref-s").textContent = "Sin perfil de fondo"; }
+}
+function interp(c, t){
+  const T = c.t; if(!T || !T.length || t < T[0] || t > T[T.length-1]) return null;
+  let i = 1; while(i < T.length && T[i] < t) i++;
+  const a = c.bt[i-1], b = c.bt[i]; if(a==null || b==null) return a ?? b;
+  return a + (b-a) * (t - T[i-1]) / ((T[i] - T[i-1]) || 1);
+}
+
+/* ================= gráfica ================= */
+const cv = $("#cv");
+function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function draw(){
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if(!W || !H) return;
+  if(cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
+  const C = {ink:css("--ink"), muted:css("--muted"), line:css("--line"), bt:css("--ember"), et:css("--green"), gas:css("--accent"), air:css("--blue")};
+  const L = 40, Rr = 36, T = 18, B = 26, iw = W-L-Rr, ih = H-T-B;
+  const s = run ? run.s : [], rc = ref && ref.curva;
+  const lastT = s.length ? s[s.length-1].t : 0;
+  let end = Math.max(12*60, lastT + 90, rc && rc.ev && rc.ev.drop ? rc.ev.drop + 60 : 0);
+  end = Math.ceil(end/60)*60;
+  const lo = 0, hi = 280, rhi = 30;
+  const x = t => L + t/end*iw, y = v => T + ih - (v-lo)/(hi-lo)*ih, yr = v => T + ih - Math.max(0, Math.min(rhi, v))/rhi*ih;
+  g.font = "600 11px Figtree, sans-serif"; g.lineWidth = 1;
+  // rejilla
+  for(let v = 50; v <= hi; v += 50){ g.strokeStyle = C.line; g.setLineDash(v===50?[]:[2,4]); g.beginPath(); g.moveTo(L, y(v)); g.lineTo(W-Rr, y(v)); g.stroke();
+    g.fillStyle = C.muted; g.textAlign = "right"; g.fillText(v+"°", L-6, y(v)+4); }
+  g.setLineDash([]);
+  g.textAlign = "left"; [0,10,20,30].forEach(v=>g.fillText(v, W-Rr+6, yr(v)+4));
+  g.textAlign = "center"; const st = end > 1200 ? 3 : end > 720 ? 2 : 1;
+  for(let m = 0; m*60 <= end; m += st) g.fillText(m + (m?"":" min"), x(m*60), H-8);
+  // franja de fuego y aire (abajo, 0–100 %)
+  const band = v => T + ih - v/100*ih*0.22;
+  if(run){
+    [["gas", C.gas], ["aire", C.air]].forEach(([k, col])=>{
+      const pts = run.ctl.filter(c=>c.k===k); if(!pts.length) return;
+      g.strokeStyle = col; g.lineWidth = 2; g.globalAlpha = .85; g.beginPath();
+      pts.forEach((p,i)=>{ const xx = x(p.t); if(i===0) g.moveTo(xx, band(p.v)); else { g.lineTo(xx, band(pts[i-1].v)); g.lineTo(xx, band(p.v)); } });
+      g.lineTo(x(run.done ? run.ev.drop : lastT), band(pts[pts.length-1].v)); g.stroke(); g.globalAlpha = 1;
+    });
+  }
+  // referencia
+  if(rc && rc.t){
+    g.globalAlpha = .38; g.lineWidth = 2;
+    [["bt", C.bt], ["et", C.et]].forEach(([k, col])=>{ g.strokeStyle = col; g.beginPath(); let pen = false;
+      rc.t.forEach((t,i)=>{ const v = rc[k][i]; if(v==null){ pen = false; return; } if(pen) g.lineTo(x(t), y(v)); else { g.moveTo(x(t), y(v)); pen = true; } }); g.stroke(); });
+    g.globalAlpha = 1;
+    const e = rc.ev || {}; g.strokeStyle = C.muted; g.globalAlpha = .35; g.setLineDash([2,4]);
+    ["fcs","drop"].forEach(k=>{ if(e[k]!=null){ g.beginPath(); g.moveTo(x(e[k]), T); g.lineTo(x(e[k]), T+ih); g.stroke(); } });
+    g.setLineDash([]); g.globalAlpha = 1;
+  }
+  if(!s.length) return;
+  // eventos
+  const EVL = {tp:"Retorno", dry:"Secado", fcs:"1er crack", fce:"Fin 1C", scs:"2º crack", drop:"Descarga"};
+  g.textAlign = "center"; let row = 0, lastX = -999;
+  Object.entries(EVL).forEach(([k, lab])=>{
+    const t = run.ev[k]; if(t==null) return; const xx = x(t);
+    g.strokeStyle = C.muted; g.setLineDash([3,3]); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, T+ih); g.stroke(); g.setLineDash([]);
+    row = xx - lastX < 60 ? row+1 : 0; lastX = xx;
+    const p = s.find(q=>q.t>=t) || s[s.length-1];
+    g.fillStyle = C.ink; g.fillText(`${lab} ${mmss(t)} · ${Math.round(p.bt)}°`, Math.min(Math.max(xx, L+50), W-Rr-50), T-4+row*12);
+  });
+  run.notes.forEach(n=>{ const xx = x(n.t); g.fillStyle = C.gas; g.beginPath(); g.arc(xx, T+ih-ih*0.25, 4, 0, 7); g.fill();
+    g.fillStyle = C.ink; g.textAlign = "left"; g.fillText(n.v.slice(0,28), xx+6, T+ih-ih*0.25+4); });
+  // curvas
+  const path = (key, fy, col, w, dash) => { g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash||[]); g.beginPath(); let pen = false;
+    s.forEach(p=>{ const v = p[key]; if(v==null || (key==="ror" && (run.ev.tp==null || p.t < run.ev.tp+45))){ pen = false; return; }
+      if(pen) g.lineTo(x(p.t), fy(v)); else { g.moveTo(x(p.t), fy(v)); pen = true; } }); g.stroke(); g.setLineDash([]); };
+  path("ror", yr, C.muted, 1.5, [5,4]);
+  path("et", y, C.et, 2);
+  path("bt", y, C.bt, 3);
+  const lp = s[s.length-1];
+  g.fillStyle = C.bt; g.beginPath(); g.arc(x(lp.t), y(lp.bt), 4.5, 0, 7); g.fill();
+}
+new ResizeObserver(()=>draw()).observe(cv);
+
+/* ================= borrador (por si se recarga la página) ================= */
+function saveDraft(){
+  if(!run) return; run.savedAt = now();
+  try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(run)); }catch{}
+}
+function clearDraft(){ try{ localStorage.removeItem(DRAFT_KEY); }catch{} }
+function offerDraft(){
+  let d = null; try{ d = JSON.parse(localStorage.getItem(DRAFT_KEY)); }catch{}
+  if(!d || !d.s || d.s.length < 5 || d.saved) return;
+  const box = $("#draft");
+  box.innerHTML = `<span>Hay un tueste sin guardar del ${esc(new Date(d.t0).toLocaleString("es-CO",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}))} (${mmss(d.s[d.s.length-1].t)} de curva).</span><button class="btn small primary" id="dr-ok">Recuperarlo</button><button class="btn small ghost" id="dr-no">Borrarlo</button>`;
+  box.hidden = false;
+  $("#dr-ok").onclick = ()=>{ run = d; box.hidden = true;
+    if(!run.done && (now()-run.t0)/1000 > run.s[run.s.length-1].t + 120){ run.done = true; run.ev.drop = run.ev.drop ?? run.s[run.s.length-1].t; }
+    $("#setup").querySelectorAll("input,select").forEach(e=>e.disabled = true);
+    renderEvs(); renderLv(); draw(); readouts(); if(run.done) openSave(); };
+  $("#dr-no").onclick = ()=>{ clearDraft(); box.hidden = true; };
+}
+
+/* ================= antes de cargar: lotes y referencia ================= */
+function readSetup(){
+  const code = $("#s-lote").value, lot = lots.find(l=>l.codigo===code);
+  return {lote_verde: code || null, verde_g: Math.round(readNum($("#s-verde").value) || 0),
+    titulo: $("#s-titulo").value.trim(), ref: ref ? ref.id : null,
+    origen: lot ? `${lot.codigo}${lot.txt?" · "+lot.txt:""}` : "", humedad_verde: lot ? lot.humedad : null, densidad_verde: lot ? lot.densidad : null};
+}
+async function loadLots(){
+  const sel = $("#s-lote");
+  const [tr, pe, to] = await Promise.all([
+    sb.from("trillas").select("codigo,fecha,origen,excelso_kg,humedad,densidad").order("fecha",{ascending:false}),
+    sb.from("lotes_pergamino").select("codigo,proveedor,variedad,proceso"),
+    sb.from("tostiones").select("lote_verde,verde_g,estado").not("lote_verde","is",null)
+  ]);
+  if(tr.error){ sel.innerHTML = `<option value="">Sin almacén todavía</option>`; $("#s-lote-s").textContent = "Corre supabase/almacen.sql para elegir lotes. Mientras tanto, la tanda se guarda sin lote."; return; }
+  const P = new Map((pe.data||[]).map(p=>[p.codigo,p])), used = new Map();
+  (to.data||[]).forEach(t=>{ if(t.estado!=="descartada") used.set(t.lote_verde, (used.get(t.lote_verde)||0) + (+t.verde_g||0)); });
+  lots = (tr.data||[]).map(t=>{
+    const ps = (t.origen||[]).map(o=>P.get(o.codigo)).filter(Boolean);
+    const txt = [...new Set(ps.map(p=>[p.proveedor, p.variedad].filter(Boolean).join(" ")))].join(", ");
+    return {...t, txt, disp: (+t.excelso_kg||0)*1000 - (used.get(t.codigo)||0)};
+  });
+  const keep = sel.value || (()=>{ try{ return localStorage.getItem("tostar-lote"); }catch{ return ""; } })();
+  const av = lots.filter(l=>l.disp > 50 || l.codigo===keep);
+  sel.innerHTML = `<option value="">${av.length ? "Elige el lote…" : "No hay café verde en el almacén"}</option>` + av.map(l=>`<option value="${esc(l.codigo)}">${esc(l.codigo)}${l.txt?" · "+esc(l.txt):""} · ${num(l.disp/1000,1)} kg</option>`).join("");
+  if(av.some(l=>l.codigo===keep)) sel.value = keep;
+  lotInfo();
+}
+function lotInfo(){
+  const l = lots.find(x=>x.codigo===$("#s-lote").value);
+  $("#s-lote-s").textContent = l ? [`Quedan ${num(l.disp/1000,2)} kg`, l.humedad!=null?`humedad ${num(l.humedad,1)} %`:"", l.densidad!=null?`densidad ${num(l.densidad,0)} g/L`:""].filter(Boolean).join(" · ") : "";
+  try{ localStorage.setItem("tostar-lote", $("#s-lote").value); }catch{}
+}
+$("#s-lote").onchange = lotInfo;
+const refName = r => `#${r.lote ?? "?"}${r.titulo && r.titulo!=="Perfil de tueste" ? " " + r.titulo : ""}`;
+async function loadRefs(){
+  const {data, error} = await sb.from("tostiones").select("id,lote,titulo,fecha,verde_g,origen").neq("estado","descartada").order("tostado_en",{ascending:false}).limit(40);
+  if(error) return;
+  refRows = data;
+  const keep = (()=>{ try{ return localStorage.getItem(REF_KEY) || ""; }catch{ return ""; } })();
+  $("#s-ref").innerHTML = `<option value="">Sin referencia</option>` + data.map(r=>`<option value="${r.id}">${esc(refName(r))} · ${esc(dayLabel(r.fecha))} · ${num(r.verde_g/1000,1)} kg${r.origen?" · "+esc(r.origen):""}</option>`).join("");
+  if(data.some(r=>r.id===keep)){ $("#s-ref").value = keep; pickRef(); }
+}
+async function pickRef(){
+  const id = $("#s-ref").value;
+  try{ localStorage.setItem(REF_KEY, id); }catch{}
+  if(!id){ ref = null; draw(); readouts(); return; }
+  const {data} = await sb.from("tostiones").select("id,lote,titulo,curva").eq("id", id).maybeSingle();
+  ref = data && data.curva && data.curva.t ? data : null;
+  if(!ref) flash("Esa tanda no tiene curva guardada.");
+  draw(); readouts();
+}
+$("#s-ref").onchange = pickRef;
+
+/* ================= guardar la tanda ================= */
+function openSave(){
+  const st = run.setup;
+  $("#sv-info").textContent = `${mmss(run.ev.drop)} de tueste · ${num(st.verde_g,0)} g de verde${st.lote_verde?" · "+st.lote_verde:""}` +
+    (run.ev.fcs!=null ? ` · desarrollo ${pct((run.ev.drop-run.ev.fcs)/run.ev.drop*100)}` : "");
+  $("#sv-err").textContent = ""; merma();
+  $("#d-save").showModal();
+}
+function merma(){
+  const o = readNum($("#sv-tost").value), v = run && run.setup.verde_g;
+  $("#sv-merma").textContent = o && v ? `Merma ${pct((1-o/v)*100)}` : "";
+}
+$("#sv-tost").oninput = merma;
+$("#sv-later").onclick = ()=>$("#d-save").close();
+$("#sv-discard").onclick = ()=>{ if(confirm("¿Descartar esta tanda? No se guarda nada.")){ $("#d-save").close(); run.saved = true; resetRun(); } };
+function curveOut(){
+  const s = run.s.filter(p=>p.t <= run.ev.drop), keep = s.filter((p,i)=>i%2===0 || i===s.length-1);
+  const ev = {}; ["tp","dry","fcs","fce","scs","drop"].forEach(k=>{ if(run.ev[k]!=null) ev[k] = Math.round(run.ev[k]); });
+  return {u:"C", t:keep.map(p=>p.t), bt:keep.map(p=>p.bt), et:keep.map(p=>p.et), ev};
+}
+$("#f-save").onsubmit = async e=>{
+  e.preventDefault();
+  const b = $("#sv-go"); b.disabled = true; $("#sv-err").textContent = "";
+  try{
+    const st = run.setup, out = Math.round(readNum($("#sv-tost").value) || 0) || null;
+    const {data: last} = await sb.from("tostiones").select("lote").order("lote",{ascending:false,nullsFirst:false}).limit(1);
+    const lote = ((last && last[0] && last[0].lote) || 0) + 1;
+    const base = {id: uuid(), archivo:"", tostado_en:new Date(run.t0).toISOString(), fecha:ymd(new Date(run.t0)), lote,
+      titulo: st.titulo || "Tostado en la app", verde_g: st.verde_g, tostado_g: out, duracion_s: run.ev.drop, origen: st.origen,
+      notas: $("#sv-notas").value.trim(), pedidos:[], estado: out ? "completa" : "nueva", curva: curveOut(), ultimo_cambio_por: me};
+    const calidad = {humedad_verde: st.humedad_verde ?? null, densidad_verde: st.densidad_verde ?? null,
+      humedad_tostado: readNum($("#sv-hum").value), densidad_tostado: readNum($("#sv-den").value)};
+    const extra = {lote_verde: st.lote_verde, fuente:"app", nivel: $("#sv-nivel").value || null,
+      controles: [...run.ctl, ...run.notes.map(n=>({t:n.t, k:"nota", v:n.v}))], perfil_ref: st.ref};
+    let {error} = await sb.from("tostiones").insert({...base, ...calidad, ...extra});
+    let aviso = "";
+    if(error && /column|schema cache|42703|PGRST204/i.test(error.message)){
+      ({error} = await sb.from("tostiones").insert({...base, ...calidad}));
+      if(error && /column|schema cache|42703|PGRST204/i.test(error.message)) ({error} = await sb.from("tostiones").insert(base));
+      aviso = " Falta correr supabase/almacen.sql: se guardó sin lote verde, fuego ni aire.";
+    }
+    if(error) throw error;
+    run.saved = true; clearDraft();
+    $("#d-save").close();
+    flash(`Tanda #${lote} guardada.${aviso}`, aviso ? 9000 : 4000);
+    $("#f-save").reset();
+    const g = run.gas, a = run.aire; run = null; pre.gas = g; pre.aire = a;
+    $("#setup").querySelectorAll("input,select").forEach(x=>x.disabled = false);
+    renderEvs(); renderLv(); draw(); readouts(); loadLots(); loadRefs();
+  }catch(err){
+    $("#sv-err").textContent = "No se pudo guardar: " + (err.message || err) + ". La curva sigue aquí; intenta otra vez.";
+  }finally{ b.disabled = false; }
+};
+
+/* ================= diálogo de sensores ================= */
+function fillSens(){
+  $$("#modes .chip").forEach(c=>c.setAttribute("aria-pressed", c.dataset.m===cfg.mode));
+  $("#net-box").hidden = cfg.mode!=="net";
+  $("#c-host").value = cfg.host; $("#c-port").value = cfg.port; $("#c-hub").value = cfg.hub; $("#c-serial").value = cfg.serial;
+  $("#c-bt").value = cfg.bt; $("#c-et").value = cfg.et; $("#c-tc").value = cfg.tc; $("#c-sim").value = cfg.sim;
+  $("#c-go").textContent = cfg.mode==="off" ? "Guardar" : "Conectar";
+}
+$("#b-sens").onclick = ()=>{ fillSens(); $("#d-sens").showModal(); };
+$("#c-close").onclick = ()=>$("#d-sens").close();
+$("#modes").onclick = e=>{ const c = e.target.closest(".chip"); if(!c) return; cfg.mode = c.dataset.m; fillSens(); };
+$("#f-sens").onsubmit = async e=>{
+  e.preventDefault();
+  Object.assign(cfg, {host:$("#c-host").value.trim()||"localhost", port:+$("#c-port").value||8989, hub:+$("#c-hub").value||0,
+    serial:$("#c-serial").value.trim(), bt:+$("#c-bt").value, et:+$("#c-et").value, tc:$("#c-tc").value, sim:+$("#c-sim").value||1});
+  if(cfg.bt===cfg.et && cfg.mode!=="sim" && cfg.mode!=="off"){ $("#c-err").textContent = "El grano y el aire no pueden estar en el mismo canal."; return; }
+  saveCfg(); await connect(true);
+  if(!$("#c-err").textContent) $("#d-sens").close();
+};
+setInterval(()=>{ if($("#d-sens").open) $("#c-live").textContent = R.bt!=null || R.et!=null
+  ? `Canal ${cfg.bt} (grano): ${R.bt==null?"—":R.bt.toFixed(1)+"°"} · Canal ${cfg.et} (aire): ${R.et==null?"—":R.et.toFixed(1)+"°"}` : "Con los sensores conectados ves aquí qué marca cada canal. Si están al revés, cambia los canales."; setPill(); }, 1000);
+
+/* ================= arranque ================= */
+renderEvs(); renderLv(); draw(); readouts(); setPill();
+requireSession(()=>{
+  loadLots(); loadRefs(); offerDraft();
+  if(cfg.mode==="sim") connect(false);
+  else if(cfg.mode==="net") connect(false);
+  else if(cfg.mode==="usb") connect(false);   // si Chrome ya dio permiso al hub, conecta sin preguntar
+});
+}
+</script>
+</body>
+</html>

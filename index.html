@@ -62,7 +62,8 @@ body:has(#login:not([hidden])){background:var(--band)}
 .top .sub span::first-letter{text-transform:uppercase}
 /* navegación inferior: al alcance del pulgar */
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--line);padding:4px 8px env(safe-area-inset-bottom,0px)}
-.nav-in{max-width:720px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.nav-in{max-width:720px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+a.nb{text-decoration:none}
 .nb{position:relative;min-height:58px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:700 .75rem Figtree,sans-serif;color:var(--muted);cursor:pointer;border-radius:12px}
 .nb[aria-current="page"]{color:var(--ember);font-weight:800}
 .nb:focus-visible{outline:3px solid var(--ember);outline-offset:-3px}
@@ -276,6 +277,8 @@ textarea{min-height:76px;resize:vertical}
 .order.tanda.is-new{border:1.5px solid var(--accent)}
 .order.tanda.out{opacity:.62}
 .tsum{margin-bottom:0}
+.tsum-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.tsum-h span{display:flex;gap:8px}
 .tsum .hint b{color:var(--ink)}
 .picks{display:grid;gap:8px;margin-top:10px}
 .pick{display:flex;align-items:center;gap:12px;margin:0;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);cursor:pointer;font-weight:700;font-size:.95rem}
@@ -425,6 +428,7 @@ textarea{min-height:76px;resize:vertical}
     <button class="nb" data-v="cafe"><svg width="22" height="22" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><ellipse cx="17" cy="17" rx="10" ry="14" transform="rotate(30 17 17)"/><path d="M11 25c5-3 7-13 12-16" stroke-linecap="round"/></svg>Café</button>
     <button class="nb" data-v="acc"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg>Accesorios</button>
     <button class="nb" data-v="met"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Métricas</button>
+    <a class="nb" href="almacen/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 4l9 6v10H3z"/><path d="M7 20v-6h10v6M7 17h10"/></svg>Almacén</a>
   </div>
 </nav>
 
@@ -932,7 +936,7 @@ function renderHoy(){
 
   const tp = tPending();
   if(tp.length) T.push(task("roast-ic", `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h14l-1.5 10h-11z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg>`,
-    `Completar ${plural(tp.length,"tanda","tandas")} de Artisan`, "Anota el peso tostado y los pedidos que cubre", go("cafe","tuestes","Completar")));
+    `Completar ${plural(tp.length,"tanda","tandas")}`, "Anota el peso tostado y los pedidos que cubre", go("cafe","tuestes","Completar")));
 
   const provs = new Map();
   accs.filter(o=>o.estado==="por_pedir").forEach(o=>(o.items||[]).forEach(i=>{
@@ -1064,7 +1068,7 @@ const mins = s => s ? `${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2
 const tLoss = t => +t.tostado_g>0 && +t.verde_g>0 ? 1 - t.tostado_g/t.verde_g : null;
 const tWhen = t => t.tostado_en ? new Date(t.tostado_en).toLocaleTimeString("es-CO",{hour:"numeric",minute:"2-digit"}) : "";
 const tDay = t => t.fecha ? new Date(t.fecha+"T12:00").toLocaleDateString("es-CO",{weekday:"long",day:"numeric",month:"short"}) : "Sin fecha";
-const tName = t => `Tanda #${t.lote}` + (t.titulo && t.titulo!=="Perfil de tueste" ? ` · ${t.titulo}` : "");
+const tName = t => `Tanda #${t.lote}` + (t.titulo && t.titulo!=="Perfil de tueste" && t.titulo!=="Tostado en la app" ? ` · ${t.titulo}` : "");
 const verdeOf = ts => ts.reduce((a,t)=>a+ +t.verde_g,0);
 
 function renderTuestes(){
@@ -1074,12 +1078,12 @@ function renderTuestes(){
   const out = tosts.filter(t=>t.estado==="descartada" && match(t));
   const loss = realLoss(), d = new Date(), m0 = ymd(new Date(d.getFullYear(), d.getMonth(), 1));
   const mes = tosts.filter(t=>t.estado!=="descartada" && (t.fecha||"") >= m0);
-  const head = `<div class="panel tsum"><h2>Tuestes de Artisan</h2><p class="hint">${loss!==null
+  const head = `<div class="panel tsum"><div class="tsum-h"><h2>Tuestes</h2><span><a class="btn primary" href="tostar/">Tostar en vivo</a><a class="btn" href="almacen/#tuestes">Lotes</a></span></div><p class="hint">${loss!==null
       ? `Merma real: <b>${pct(loss*100)}</b> (últimas ${weighed().length} tandas pesadas)`
       : `Merma estimada: <b>${pct(LOSS_DEF*100)}</b>. Con 3 tandas pesadas se calcula la real`}
     · Este mes: <b>${plural(mes.length,"tanda","tandas")}</b>, ${kgOf(verdeOf(mes))} de verde</p></div>`;
   if(!tosts.length){
-    $("#list").innerHTML = head + `<div class="empty"><p>Todavía no han llegado tandas de Artisan. Cuando el sincronizador esté corriendo en el computador del tostador, cada tueste aparece aquí solo.</p></div>`;
+    $("#list").innerHTML = head + `<div class="empty"><p>Todavía no hay tandas. Tuesta con «Tostar en vivo» o deja corriendo el sincronizador de Artisan: cada tueste aparece aquí solo.</p></div>`;
     return;
   }
   const days = new Map();
@@ -2344,7 +2348,7 @@ document.querySelectorAll("#tabs-per .tab").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("#tabs-per .tab").forEach(x=>x.setAttribute("aria-pressed", x===b));
   render();
 });
-document.querySelectorAll(".nb").forEach(b=>b.onclick=()=>setView(b.dataset.v));
+document.querySelectorAll(".nb[data-v]").forEach(b=>b.onclick=()=>setView(b.dataset.v));
 $("#nuevo").onclick = ()=> view==="acc" ? (accFilter==="combos" ? openCombo() : openAccForm()) : openForm();
 document.querySelectorAll("#tabs-cafe .tab, #tabs-acc .tab").forEach(b=>b.onclick=()=>{
   const bar = b.parentElement;
