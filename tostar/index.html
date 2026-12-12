@@ -224,6 +224,15 @@ async function disconnect(){
   R.bt = R.et = null;
 }
 async function connect(fromClick){
+  // El permiso USB hay que pedirlo ya, dentro del clic: si antes se espera la descarga de la librería,
+  // Chrome da el clic por vencido, no muestra la lista de dispositivos y el sensor nunca aparece («Open timed out»).
+  let usbErr = "";
+  if(cfg.mode==="usb" && "usb" in navigator){
+    try{
+      const had = (await navigator.usb.getDevices()).some(d=>d.vendorId===0x06c2);
+      if(!had && fromClick) await navigator.usb.requestDevice({filters:[{vendorId:0x06c2}]});
+    }catch(e){ usbErr = e && e.name==="NotFoundError" ? "No elegiste ningún dispositivo en la lista de Chrome." : String(e && e.message || e); }
+  }
   await disconnect();
   $("#c-err").textContent = "";
   if(cfg.mode==="off"){ setPill(); return; }
@@ -236,7 +245,8 @@ async function connect(fromClick){
       const libReady = loadScript(lib);
       await libReady;
       phConn = new phidget22.USBConnection();
-      if(fromClick){ try{ await phConn.requestWebUSBDeviceAccess(); }catch(e){ /* ya tenía permiso o lo cerraron */ } }
+      if(!(await navigator.usb.getDevices()).some(d=>d.vendorId===0x06c2))
+        throw new Error(usbErr || "Chrome no tiene permiso para el hub. Toca Conectar y elige «VINT Hub» en la lista");
       await phConn.connect();
     } else {
       await loadScript(lib);
