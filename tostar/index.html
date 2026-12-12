@@ -163,6 +163,8 @@ body{background:var(--bg)}
       <div><label for="c-tc">Tipo de termocupla</label><select id="c-tc"><option>K</option><option>J</option><option>T</option><option>E</option></select></div>
       <div><label for="c-sim">Velocidad del simulador</label><select id="c-sim"><option value="1">Real (1×)</option><option value="4">Rápido (4×)</option><option value="10">Muy rápido (10×)</option></select></div>
     </div>
+    <label class="chk" style="display:flex;gap:8px;align-items:center;margin:10px 0 2px"><input type="checkbox" id="c-auto" checked> Detectar la carga automáticamente</label>
+    <p class="small-note">Cuando el grano cae de golpe unos 12 °C en menos de 10 s estando la tostadora caliente (≥ 100 °C), arranca el tueste solo y cuenta desde el inicio de la caída. También puedes marcar «Carga» a mano.</p>
     <p class="small-note" id="c-live">Con los sensores conectados ves aquí qué marca cada canal. Si están al revés, cambia los canales.</p>
     <p class="small-note" id="c-err" style="color:var(--ember)"></p>
     <div class="row"><button class="btn primary" id="c-go" type="submit">Conectar</button><button class="btn ghost" type="button" id="c-close">Cerrar</button></div>
@@ -193,7 +195,7 @@ body{background:var(--bg)}
 {
 /* ================= estado ================= */
 const CFG_KEY = "tostar-config", DRAFT_KEY = "tostar-borrador", REF_KEY = "tostar-ref";
-const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
+const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1, auto:true}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
 const saveCfg = () => { try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch{} };
 
 const R = { bt:null, et:null, seenBt:0, seenEt:0 };   // lecturas en vivo
@@ -322,8 +324,25 @@ function tick(){
       calcRor(); detectTP(); checkAlarms();
     }
   }
+  nTick++; autoCarga();
   draw(); readouts();
   if(run && now() - (run.savedAt||0) > 5000) saveDraft();
+}
+/* carga automática: el grano frío enfría la sonda de golpe. Se mira un buffer de 90 lecturas (1 por segundo).
+   Dispara si en los últimos 10 s el BT cayó ≥ 12 °C desde un pico ≥ 100 °C que venía estable o subiendo
+   (así el enfriamiento normal de después de descargar no cuenta) y sigue bajando. */
+let nTick = 0; const bufB = [];
+function autoCarga(){
+  if(run || cfg.auto===false) { bufB.length = 0; return; }
+  if(R.bt==null || now() - R.seenBt > 3000){ bufB.length = 0; return; }
+  bufB.push({n:nTick, bt:R.bt, et:R.et}); if(bufB.length > 90) bufB.shift();
+  const L = bufB.length; if(L < 30) return;
+  const base = L - 10; let pk = base; for(let i=base;i<L;i++) if(bufB[i].bt > bufB[pk].bt) pk = i;
+  const peak = bufB[pk], last = bufB[L-1];
+  if(peak.bt < 100 || peak.bt - last.bt < 12 || last.bt >= bufB[L-4].bt) return;
+  const antes = bufB.slice(Math.max(0, pk-60), pk+1);
+  if(antes.length < 15 || Math.max(...antes.map(p=>p.bt)) - peak.bt > 4) return;
+  mark("charge", {peak, buf:bufB.slice(pk)});
 }
 function calcRor(){
   const s = run.s, i = s.length-1, p = s[i];
@@ -354,7 +373,7 @@ function beep(){
 
 /* ================= eventos del tueste ================= */
 function nextEv(){ if(!run || run.done) return "charge"; return SEQ.find(k=>run.ev[k]==null) || null; }
-function mark(k){
+function mark(k, auto){
   if(k==="charge"){
     if(run && !run.done) return;
     if(R.bt==null){ flash("No hay lectura del grano. Revisa «Sensores» o usa el simulador."); return; }
@@ -363,6 +382,12 @@ function mark(k){
     run = {t0:now(), s:[], ev:{charge:0}, ctl:[], notes:[], gas, aire, done:false, setup:readSetup(), chargeBt:+R.bt.toFixed(1)};
     if(gas!=null) run.ctl.push({t:0,k:"gas",v:gas});
     if(aire!=null) run.ctl.push({t:0,k:"aire",v:aire});
+    if(auto){   // arranca con la curva desde donde empezó la caída
+      const sp = cfg.mode==="sim" ? (+cfg.sim||1) : 1;
+      run.t0 = now() - (nTick - auto.peak.n) * 1000 / sp; run.chargeBt = +auto.peak.bt.toFixed(1);
+      auto.buf.forEach(p=>{ run.s.push({t:p.n - auto.peak.n, bt:+p.bt.toFixed(1), et:p.et==null?null:+p.et.toFixed(1), ror:null}); calcRor(); });
+      bufB.length = 0; flash(`Carga detectada automáticamente a ${num(run.chargeBt,0)} °C`, 6000);
+    }
     alarmsFired = new Set();
     try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)(); actx.resume(); }catch{}
     if(navigator.wakeLock) navigator.wakeLock.request("screen").then(w=>wake=w).catch(()=>{});
@@ -684,7 +709,7 @@ function fillSens(){
   $$("#modes .chip").forEach(c=>c.setAttribute("aria-pressed", c.dataset.m===cfg.mode));
   $("#net-box").hidden = cfg.mode!=="net";
   $("#c-host").value = cfg.host; $("#c-port").value = cfg.port; $("#c-hub").value = cfg.hub; $("#c-serial").value = cfg.serial;
-  $("#c-bt").value = cfg.bt; $("#c-et").value = cfg.et; $("#c-tc").value = cfg.tc; $("#c-sim").value = cfg.sim;
+  $("#c-bt").value = cfg.bt; $("#c-et").value = cfg.et; $("#c-tc").value = cfg.tc; $("#c-sim").value = cfg.sim; $("#c-auto").checked = cfg.auto!==false;
   $("#c-go").textContent = cfg.mode==="off" ? "Guardar" : "Conectar";
 }
 $("#b-sens").onclick = ()=>{ fillSens(); $("#d-sens").showModal(); };
@@ -693,7 +718,7 @@ $("#modes").onclick = e=>{ const c = e.target.closest(".chip"); if(!c) return; c
 $("#f-sens").onsubmit = async e=>{
   e.preventDefault();
   Object.assign(cfg, {host:$("#c-host").value.trim()||"localhost", port:+$("#c-port").value||8989, hub:+$("#c-hub").value||0,
-    serial:$("#c-serial").value.trim(), bt:+$("#c-bt").value, et:+$("#c-et").value, tc:$("#c-tc").value, sim:+$("#c-sim").value||1});
+    serial:$("#c-serial").value.trim(), bt:+$("#c-bt").value, et:+$("#c-et").value, tc:$("#c-tc").value, sim:+$("#c-sim").value||1, auto:$("#c-auto").checked});
   if(cfg.bt===cfg.et && cfg.mode!=="sim" && cfg.mode!=="off"){ $("#c-err").textContent = "El grano y el aire no pueden estar en el mismo canal."; return; }
   saveCfg(); await connect(true);
   if(!$("#c-err").textContent) $("#d-sens").close();
