@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Almacén · Café del Dormilón</title>
+<link rel="icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
+<meta name="theme-color" content="#2B1A12">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../comun/comun.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<style>
+.top{background:var(--band);color:var(--band-ink);border-radius:0 0 28px 28px}
+.top-in{max-width:1100px;margin:0 auto;padding:14px 16px 20px}
+.nav1{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.nav1 a{color:var(--band-muted);text-decoration:none;font-weight:700;min-height:44px;display:inline-flex;align-items:center}
+.nav1 h1{font:400 clamp(1.6rem,5vw,2.2rem)/1.05 "Young Serif",Georgia,serif;margin-right:auto}
+.nav1 .btn{color:#2B1A12;background:var(--accent);border-color:var(--accent)}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
+.st{background:var(--tile);border-radius:16px;padding:12px 14px;color:var(--band-ink);text-decoration:none;display:flex;flex-direction:column;gap:2px;position:relative}
+.st b{font:400 clamp(1.4rem,4.5vw,2rem)/1.1 "Young Serif",Georgia,serif;white-space:nowrap}
+.st .k{color:var(--band-muted)}
+.st small{color:var(--band-muted);font-size:.82rem;font-weight:600}
+.st:not(:last-child)::after{content:"→";position:absolute;right:-10px;top:40%;color:var(--band-muted);font-weight:800;font-size:.9rem}
+@media(max-width:700px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.st::after{display:none}}
+.tabs{display:flex;gap:6px;overflow-x:auto;max-width:1100px;margin:16px auto 0;padding:0 16px 2px;scrollbar-width:none}
+.tabs a{flex:none;display:inline-flex;align-items:center;min-height:40px;border:1.5px solid var(--line);color:var(--ink);text-decoration:none;font:600 .92rem Figtree,sans-serif;padding:0 14px;border-radius:999px}
+.tabs a[aria-current="page"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.wrap{max-width:1100px;margin:0 auto;padding:16px 16px 80px}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <div class="nav1"><a href="../">← App</a><h1>Almacén</h1><a class="btn small" href="../tostar/">Tostar</a></div>
+  <div class="flow" id="flow"></div>
+</div></header>
+<nav class="tabs" id="tabs" aria-label="Secciones del almacén"></nav>
+
+<style>
+.head{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin:6px 0 16px}
+.head h2{font:400 clamp(1.4rem,4vw,1.9rem)/1.1 "Young Serif",Georgia,serif}
+.head p{margin:6px 0 0;color:var(--muted);max-width:66ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:var(--shadow)}
+table{border-collapse:collapse;width:100%;font-size:.95rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.75rem;color:var(--muted);font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+td.code{font-weight:800;white-space:nowrap}
+td .acts{display:flex;gap:6px;flex-wrap:wrap}
+.av{font-weight:800;white-space:nowrap}.av.zero{color:var(--muted);font-weight:600}
+.tag{display:inline-block;font-size:.75rem;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.tag.warn{background:var(--due-bg);color:var(--due-ink)}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink)}
+.empty{padding:28px 16px;text-align:center;color:var(--muted);border:1.5px dashed var(--line);border-radius:18px}
+@media(max-width:700px){
+  table.stack thead{display:none}.stack tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}
+  .stack td{display:flow-root;border:0;padding:3px 0 3px 8.5em;white-space:normal}
+  .stack td::before{content:attr(data-l);float:left;width:8em;margin-left:-8.5em;color:var(--muted);font-size:.82rem;font-weight:600}
+  .stack td:empty{display:none}
+}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.cols h3{font-size:.75rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+.bars{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.bars li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
+.bars .n{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .v{font-weight:800}
+.bars .bar{grid-column:1/-1;height:7px;border-radius:4px;background:var(--soft)}
+.bars .bar span{display:block;height:100%;border-radius:4px;background:var(--r2);min-width:3px}
+ul.al{list-style:none;margin:0;padding:0}
+ul.al li{padding:10px 0;border-bottom:1px solid var(--line);display:flex;gap:10px;justify-content:space-between;align-items:center}
+ul.al li:last-child{border:0}
+</style>
+<main class="wrap" id="view"><p class="meta">Cargando el almacén…</p></main>
+
+<style>
+#dlg form{padding:18px;display:flex;flex-direction:column}
+#dlg h2{font:400 1.6rem "Young Serif",Georgia,serif}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.grid .w{grid-column:1/-1}
+@media(max-width:520px){.grid{grid-template-columns:minmax(0,1fr)}}
+.orig{grid-column:1/-1;border:1.5px dashed var(--line);border-radius:14px;padding:10px 12px;margin-top:12px}
+.orow{display:grid;grid-template-columns:minmax(0,1fr) 110px 44px;gap:8px;margin-top:8px}
+.orow .btn{padding:0}
+.hint{font-weight:500;color:var(--muted);font-size:.82rem}
+.foot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:18px}
+.err{color:var(--ember);font-weight:700;font-size:.9rem}
+/* rastreo */
+.srch{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}.srch input{max-width:300px}
+.tree{border-left:3px solid var(--line);margin-left:10px;padding-left:14px}
+.node{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:8px 0}
+.node .tg{display:inline-block;font-size:.72rem;font-weight:800;color:var(--band-ink);background:var(--band);border-radius:6px;padding:1px 8px;margin-right:8px;letter-spacing:.04em}
+.node.hit{border-color:var(--ember);box-shadow:inset 0 0 0 1.5px var(--ember)}
+.node p{margin:4px 0 0;color:var(--muted);font-size:.9rem}
+.ficha{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:.95rem}
+</style>
+<dialog id="dlg"><form id="frm" novalidate></form></dialog>
+<datalist id="dl-var"><option value="Castillo"><option value="Caturra"><option value="Colombia"><option value="Cenicafé 1"><option value="Tabi"><option value="Típica"><option value="Bourbon"><option value="Bourbon rosado"><option value="Geisha"><option value="Variedad mixta"></datalist>
+
+<script src="../comun/comun.js"></script>
+<script>
+{
+const D = {P:[], V:[], T:[], E:[], O:[]};
+let ok = {P:false, V:false, E:false}, missing = false;
+const GRINDS = ["Grano","Molido fino","Molido medio","Molido grueso"];
+
+/* ---------- existencias ---------- */
+const usedP = c => D.V.reduce((a,v)=>a+(v.origen||[]).filter(o=>o.codigo===c).reduce((x,o)=>x+(+o.kg||0),0),0);
+const availP = p => (+p.kg||0) - usedP(p.codigo);
+const liveT = () => D.T.filter(t=>t.estado!=="descartada");
+const usedV = c => liveT().filter(t=>t.lote_verde===c).reduce((a,t)=>a+(+t.verde_g||0),0);
+const availV = v => (+v.excelso_kg||0)*1000 - usedV(v.codigo);       // gramos
+const usedT = id => D.E.reduce((a,e)=>a+(e.tandas||[]).filter(o=>o.id===id).reduce((x,o)=>x+(+o.g||0),0),0);
+const availT = t => +t.tostado_g>0 ? +t.tostado_g - usedT(t.id) : null;   // null = falta pesar
+const sumO = (o, f) => (o||[]).reduce((a,x)=>a+(+x[f]||0),0);
+const factor = v => +v.excelso_kg>0 ? sumO(v.origen,"kg")/v.excelso_kg*70 : null;
+const tName = t => `Tanda #${t.lote ?? "?"}`;
+const tLabel = t => `${tName(t)} · ${dayLabel(t.fecha)}`;
+const pName = c => { const p = D.P.find(x=>x.codigo===c); return p ? [p.proveedor, p.variedad].filter(Boolean).join(" ") : ""; };
+const vName = c => { const v = D.V.find(x=>x.codigo===c); return v ? [...new Set((v.origen||[]).map(o=>pName(o.codigo)).filter(Boolean))].join(", ") : ""; };
+const kgs = (g, d=1) => num(g/1000, d) + " kg";
+
+/* ---------- carga y tiempo real ---------- */
+async function load(k){
+  const q = {
+    P: () => sb.from("lotes_pergamino").select("*").order("fecha",{ascending:false}),
+    V: () => sb.from("trillas").select("*").order("fecha",{ascending:false}),
+    E: () => sb.from("empaques").select("*").order("fecha",{ascending:false}),
+    T: () => sb.from("tostiones").select("id,lote,titulo,fecha,tostado_en,verde_g,tostado_g,origen,estado,pedidos,lote_verde,nivel,fuente,humedad_tostado,densidad_tostado,notas,duracion_s").order("tostado_en",{ascending:false}).limit(1000),
+    O: () => sb.from("pedidos").select("id,cliente,fecha,estado,items").order("creado",{ascending:false}).limit(1000)
+  }[k];
+  let {data, error} = await q();
+  if(error && k==="T"){   // sin almacen.sql todavía: tostiones sin las columnas nuevas
+    ({data, error} = await sb.from("tostiones").select("id,lote,titulo,fecha,tostado_en,verde_g,tostado_g,origen,estado,pedidos,notas,duracion_s").order("tostado_en",{ascending:false}).limit(1000));
+    if(!error) missing = true;
+  }
+  if(error){ if(k in ok){ missing = true; } return; }
+  D[k] = data || []; if(k in ok) ok[k] = true;
+  render();
+}
+function live(){
+  [["lotes_pergamino","P"],["trillas","V"],["empaques","E"],["tostiones","T"],["pedidos","O"]].forEach(([tb,k])=>{
+    let tm = null;
+    sb.channel("alm-"+tb).on("postgres_changes",{event:"*",schema:"public",table:tb},()=>{ clearTimeout(tm); tm = setTimeout(()=>load(k), 400); }).subscribe();
+  });
+}
+
+/* ---------- vistas ---------- */
+const TABS = [["existencias","Existencias"],["pergamino","Pergamino"],["trilla","Trilla"],["tuestes","Tuestes"],["empaque","Empaque"],["rastrear","Rastrear lote"]];
+const route = () => { const h = location.hash.slice(1); return TABS.some(t=>t[0]===h) ? h : "existencias"; };
+let q = "";
+function render(){
+  const r = route();
+  $("#tabs").innerHTML = TABS.map(([k,l])=>`<a href="#${k}" ${r===k?'aria-current="page"':""}>${l}</a>`).join("");
+  const mes = today().slice(0,7);
+  const stP = D.P.reduce((a,p)=>a+Math.max(0,availP(p)),0), stV = D.V.reduce((a,v)=>a+Math.max(0,availV(v)),0);
+  const stT = liveT().reduce((a,t)=>a+Math.max(0,availT(t)||0),0), bolsas = D.E.filter(e=>(e.fecha||"").slice(0,7)===mes).reduce((a,e)=>a+(+e.unidades||0),0);
+  $("#flow").innerHTML = [
+    ["pergamino","Pergamino", num(stP,1)+" kg", "disponible"],
+    ["trilla","Café verde", num(stV/1000,1)+" kg", "sin tostar"],
+    ["tuestes","Tostado", num(stT/1000,1)+" kg", "sin empacar"],
+    ["empaque","Bolsas", num(bolsas,0), "empacadas este mes"]
+  ].map(([h,k,v,s])=>`<a class="st" href="#${h}"><span class="k">${k}</span><b>${v}</b><small>${s}</small></a>`).join("");
+  const v = $("#view");
+  ({existencias:vExist, pergamino:()=>vStage("P"), trilla:()=>vStage("V"), tuestes:vTuestes, empaque:()=>vStage("E"), rastrear:vTrace}[r])(v);
+  if(missing) v.insertAdjacentHTML("afterbegin", `<div class="card" style="border-color:var(--ember);margin-bottom:14px"><b>Falta preparar la base de datos.</b> Corre <code>supabase/almacen.sql</code> en Supabase → SQL Editor para poder registrar lotes. Mientras tanto ves los tuestes, pero no se pueden asignar a lotes.</div>`);
+}
+addEventListener("hashchange", render);
+
+function vExist(v){
+  const vs = D.V.filter(x=>availV(x) > 50), maxV = Math.max(1, ...vs.map(availV));
+  const ts = liveT().filter(t=>availT(t) > 30), maxT = Math.max(1, ...ts.map(availT));
+  const al = [];
+  const sinLote = liveT().filter(t=>!t.lote_verde && (t.fecha||"") >= ymd(new Date(Date.now()-30*864e5)));
+  if(sinLote.length && !missing) al.push([`<b>${sinLote.length}</b> ${sinLote.length===1?"tanda reciente no dice":"tandas recientes no dicen"} de qué lote verde salieron`, `<a class="btn small" href="#tuestes">Asignar</a>`]);
+  const falta = liveT().filter(t=>t.estado==="nueva" && (t.fecha||"") >= ymd(new Date(Date.now()-14*864e5)));
+  if(falta.length) al.push([`<b>${falta.length}</b> ${falta.length===1?"tanda sin pesar":"tandas sin pesar"}: se completan en la app`, `<a class="btn small" href="../">Ir a la app</a>`]);
+  ts.forEach(t=>{ const d = -daysFrom(t.fecha); if(d >= 7) al.push([`${esc(tName(t))}: ${kgs(availT(t),2)} tostados <b>hace ${d} días</b> sin empacar`, ""]); });
+  D.P.forEach(p=>{ if(+p.humedad > 12.5 && availP(p) > 0) al.push([`${esc(p.codigo)} llegó con <b>${num(p.humedad,1)} %</b> de humedad: revisa cómo está guardado`, ""]); });
+  D.E.forEach(e=>{ const d = daysFrom(e.vence); if(d!=null && d <= 30 && d >= -60) al.push([`${esc(e.codigo)}: ${e.unidades} bolsas <b>${d<0?"vencidas":"vencen en "+d+" días"}</b>`, ""]); });
+  const fac = D.V.map(factor).filter(Boolean), merm = liveT().filter(t=>+t.tostado_g>0 && +t.verde_g>0).slice(0,20).map(t=>1-t.tostado_g/t.verde_g);
+  const avg = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
+  v.innerHTML = `<div class="head"><div><h2>${vs.length ? `${num(D.V.reduce((a,x)=>a+Math.max(0,availV(x)),0)/1000,1)} kg de café verde listos para tostar` : "Registra tu primera compra de pergamino"}</h2>
+    <p>Factor de trilla promedio <b>${num(avg(fac),1)}</b> · merma de tueste promedio <b>${merm.length?pct(avg(merm)*100):"—"}</b> (últimas tandas pesadas).</p></div>
+    <a class="btn primary" href="#pergamino">Registrar compra</a></div>
+  <div class="cols">
+    <div class="card"><h3>Café verde por lote</h3>${vs.length ? `<ul class="bars">${vs.map(x=>`<li><span class="n">${esc(x.codigo)} · ${esc(vName(x.codigo)||"—")}</span><span class="v">${kgs(availV(x))}</span><span class="bar"><span style="width:${availV(x)/maxV*100}%"></span></span></li>`).join("")}</ul>` : `<p class="meta">No hay café verde disponible.</p>`}</div>
+    <div class="card"><h3>Tostado sin empacar</h3>${ts.length ? `<ul class="bars">${ts.map(t=>`<li><span class="n">${esc(tLabel(t))}${t.lote_verde?" · "+esc(t.lote_verde):""}</span><span class="v">${kgs(availT(t),2)}</span><span class="bar"><span style="width:${availT(t)/maxT*100}%;background:var(--r3)"></span></span></li>`).join("")}</ul>` : `<p class="meta">Todo lo tostado y pesado ya está empacado.</p>`}</div>
+    <div class="card"><h3>Para revisar</h3>${al.length ? `<ul class="al">${al.slice(0,12).map(([a,b])=>`<li><span>${a}</span>${b}</li>`).join("")}</ul>` : `<p class="meta">Nada pendiente.</p>`}</div>
+  </div>`;
+}
+
+/* ---------- etapas con formulario: pergamino, trilla, empaque ---------- */
+const S = {
+  P:{tb:"lotes_pergamino", pre:"P", title:"Compras de pergamino", one:"compra", nuevo:"Nueva compra",
+    desc:"Cada compra de pergamino seco es un lote de origen. De aquí sale todo lo demás.",
+    fields:[{k:"fecha",l:"Fecha",t:"date",req:1},{k:"proveedor",l:"Finca / productor",req:1},{k:"municipio",l:"Municipio / vereda"},{k:"altitud",l:"Altitud (msnm)",t:"number"},
+      {k:"variedad",l:"Variedad",list:"dl-var"},{k:"proceso",l:"Proceso",t:"select",o:["Lavado","Honey","Natural","Fermentado anaeróbico","Otro"]},{k:"kg",l:"Pergamino (kg)",t:"number",req:1},
+      {k:"precio",l:"Valor total (COP)",t:"number"},{k:"humedad",l:"Humedad (%)",t:"number",h:"Ideal 10–12 %"},{k:"factor",l:"Factor de la muestra",t:"number"},{k:"notas",l:"Notas",t:"area"}],
+    cols:[["Fecha",x=>dayLabel(x.fecha)],["Finca",x=>[x.proveedor,x.municipio].filter(Boolean).join(" · ")],["Variedad · proceso",x=>[x.variedad,x.proceso].filter(Boolean).join(" · ")||"—"],
+      ["Pergamino",x=>num(x.kg,1)+" kg"],["Humedad",x=>x.humedad!=null?num(x.humedad,1)+" %":"—"],["$/kg",x=>x.precio&&x.kg?money(x.precio/x.kg):"—"]],
+    avail:x=>[availP(x), num(availP(x),1)+" kg"], used:x=>usedP(x.codigo)>0},
+  V:{tb:"trillas", pre:"V", title:"Trilla → café verde", one:"trilla", nuevo:"Nueva trilla",
+    desc:"Uno o varios lotes de pergamino se trillan y dan un lote de café verde. El factor se calcula solo (kg de pergamino por 70 kg de excelso).",
+    fields:[{k:"fecha",l:"Fecha",t:"date",req:1},{k:"origen",l:"Pergamino trillado",t:"orig",src:"P",u:"kg",f:"kg"},{k:"excelso_kg",l:"Excelso obtenido (kg)",t:"number",req:1},{k:"pasilla_kg",l:"Pasilla (kg)",t:"number"},
+      {k:"humedad",l:"Humedad del verde (%)",t:"number"},{k:"densidad",l:"Densidad del verde (g/L)",t:"number",h:"1 L servido sin apretar"},{k:"malla",l:"Malla"},{k:"trilladora",l:"Trilladora"},{k:"notas",l:"Notas",t:"area"}],
+    cols:[["Fecha",x=>dayLabel(x.fecha)],["Viene de",x=>(x.origen||[]).map(o=>o.codigo).join(", ")||"—"],["Pergamino",x=>num(sumO(x.origen,"kg"),1)+" kg"],["Excelso",x=>num(x.excelso_kg,1)+" kg"],
+      ["Factor",x=>num(factor(x),1)],["Humedad",x=>x.humedad!=null?num(x.humedad,1)+" %":"—"],["Densidad",x=>x.densidad!=null?num(x.densidad,0)+" g/L":"—"]],
+    avail:x=>[availV(x), kgs(availV(x))], used:x=>usedV(x.codigo)>0},
+  E:{tb:"empaques", pre:"E", title:"Empaque", one:"empaque", nuevo:"Nuevo empaque",
+    desc:"El código de empaque va impreso en la bolsa. Con él rastreas cualquier bolsa hasta la finca.",
+    fields:[{k:"fecha",l:"Fecha",t:"date",req:1},{k:"tandas",l:"Tostado usado",t:"orig",src:"T",u:"g",f:"g"},{k:"presentacion",l:"Presentación",t:"select",o:SIZE_OPTS,req:1},{k:"molienda",l:"Molienda",t:"select",o:GRINDS},
+      {k:"unidades",l:"Bolsas",t:"number",req:1},{k:"vence",l:"Consumir antes de",t:"date",h:"Vacío = 6 meses"},{k:"notas",l:"Notas",t:"area"}],
+    cols:[["Fecha",x=>dayLabel(x.fecha)],["Tostado de",x=>(x.tandas||[]).map(o=>{ const t = D.T.find(y=>y.id===o.id); return t?`#${t.lote}`:"?"; }).join(", ")],
+      ["Bolsas",x=>`${x.unidades} × ${x.presentacion}`],["Molienda",x=>x.molienda||"—"],["Vence",x=>dayLabel(x.vence)]],
+    avail:null, used:()=>false}
+};
+function vStage(k){
+  const s = S[k], rows = D[k], v = $("#view");
+  v.innerHTML = `<div class="head"><div><h2>${s.title}</h2><p>${s.desc}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap">${rows.length?`<button class="btn" id="cp">Copiar para Excel</button>`:""}<button class="btn primary" id="nw" ${missing?"disabled":""}>${s.nuevo}</button></div></div>` +
+    (rows.length ? `<div class="card" style="padding:4px 12px"><table class="stack"><thead><tr><th>Código</th>${s.cols.map(c=>`<th>${c[0]}</th>`).join("")}${s.avail?"<th>Disponible</th>":""}<th></th></tr></thead><tbody>${rows.map(x=>{
+      const a = s.avail && s.avail(x);
+      return `<tr><td class="code" data-l="Código">${esc(x.codigo)}</td>${s.cols.map(c=>`<td data-l="${c[0]}">${esc(c[1](x))}</td>`).join("")}${a?`<td data-l="Disponible" class="av ${a[0]<=0.0001?"zero":""}">${a[0]<=0.0001?"agotado":esc(a[1])}</td>`:""}
+        <td><div class="acts"><button class="btn small" data-tr="${esc(x.codigo)}">Rastrear</button><button class="btn small" data-ed="${x.id}">Editar</button><button class="btn small ghost" data-del="${x.id}">Borrar</button></div></td></tr>`; }).join("")}</tbody></table></div>`
+     : `<div class="empty">Todavía no hay registros de ${s.one}.</div>`);
+  $("#nw").onclick = ()=>openForm(k);
+  const cp = $("#cp"); if(cp) cp.onclick = async ()=>{
+    const head = ["Código", ...s.cols.map(c=>c[0]), ...(s.avail?["Disponible"]:[]), "Notas"];
+    const txt = [head, ...rows.map(x=>[x.codigo, ...s.cols.map(c=>c[1](x)), ...(s.avail?[s.avail(x)[1]]:[]), (x.notas||"").replace(/\s+/g," ")])].map(r=>r.join("\t")).join("\n");
+    try{ await navigator.clipboard.writeText(txt); flash("Tabla copiada: pégala en Excel o Google Sheets."); }catch{ flash("No se pudo copiar."); }
+  };
+}
+
+/* formulario genérico */
+let fk = null, fx = null;
+function openForm(k, x){
+  fk = k; fx = x || null; const s = S[k], d = x || {fecha: today()};
+  const ctl = f => { const val = d[f.k] ?? "";
+    if(f.t==="area") return `<textarea name="${f.k}">${esc(val)}</textarea>`;
+    if(f.t==="select") return `<select name="${f.k}"><option value=""></option>${f.o.map(o=>`<option ${String(val)===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
+    return `<input name="${f.k}" type="${f.t||"text"}" ${f.t==="number"?'step="any" inputmode="decimal"':""} ${f.list?`list="${f.list}"`:""} value="${esc(val)}" autocomplete="off">`; };
+  const code = x ? x.codigo : nextCode(s.pre, d.fecha, D[k].map(r=>r.codigo));
+  $("#frm").innerHTML = `<h2>${x ? "Editar " + esc(x.codigo) : s.nuevo}</h2><p class="meta">${x ? "" : "Código: " + esc(code)}</p><div class="grid">${s.fields.map(f=>
+      f.t==="orig" ? `<div class="orig"><b>${f.l}</b><div id="orows"></div><button type="button" class="btn small" id="oadd" style="margin-top:8px">+ Agregar lote</button></div>`
+      : `<div class="${f.t==="area"?"w":""}"><label>${f.l}${f.h?` <span class="hint">· ${f.h}</span>`:""}</label>${ctl(f)}</div>`).join("")}</div>
+    <p class="meta" id="fcalc"></p>
+    <div class="foot"><button class="btn primary" type="submit">Guardar</button><button class="btn ghost" type="button" id="fx">Cancelar</button><span class="err" id="ferr"></span></div>`;
+  const of = s.fields.find(f=>f.t==="orig");
+  if(of){
+    const box = $("#orows"), src = of.src;
+    const opts = sel => {
+      const rows = src==="P" ? D.P.map(p=>({id:p.codigo, lab:`${p.codigo} · ${pName(p.codigo)}`, a:availP(p) + (x?(x.origen||[]).filter(o=>o.codigo===p.codigo).reduce((s,o)=>s+(+o.kg||0),0):0), u:"kg"}))
+        : liveT().filter(t=>+t.tostado_g>0).map(t=>({id:t.id, lab:`${tLabel(t)}${t.lote_verde?" · "+t.lote_verde:""}`, a:availT(t) + (x?(x.tandas||[]).filter(o=>o.id===t.id).reduce((s,o)=>s+(+o.g||0),0):0), u:"g"}));
+      return `<option value="">Elige…</option>` + rows.filter(r=>r.a > 0.0001 || r.id===sel).map(r=>`<option value="${esc(r.id)}" data-a="${r.a}" ${r.id===sel?"selected":""}>${esc(r.lab)} · ${num(r.a, r.u==="kg"?1:0)} ${r.u} disp.</option>`).join("");
+    };
+    const add = (o={}) => { const r = document.createElement("div"); r.className = "orow";
+      r.innerHTML = `<select class="oid" aria-label="Lote">${opts(src==="P"?o.codigo:o.id)}</select><input class="oq" type="number" step="any" inputmode="decimal" placeholder="${of.u}" aria-label="Cantidad en ${of.u}" value="${esc(o[of.f] ?? "")}"><button type="button" class="btn" aria-label="Quitar">✕</button>`;
+      r.querySelector(".btn").onclick = ()=>{ r.remove(); calc(); }; box.appendChild(r); };
+    ((x && x[of.k] && x[of.k].length) ? x[of.k] : [{}]).forEach(add);
+    $("#oadd").onclick = ()=>add();
+  }
+  const calc = () => {
+    const F = $("#frm"), rows = [...F.querySelectorAll(".orow")].map(r=>readNum(r.querySelector(".oq").value)||0), tot = rows.reduce((a,b)=>a+b,0);
+    let t = "";
+    if(k==="V"){ const ex = readNum(F.elements.excelso_kg.value); if(tot && ex) t = `Factor ${num(tot/ex*70,1)} · rendimiento ${pct(ex/tot*100)}`; }
+    if(k==="E"){ const g = gramsOf(F.elements.presentacion.value) * (readNum(F.elements.unidades.value)||0); if(g) t = `${kgs(g,2)} en bolsas${tot?` · usas ${kgs(tot,2)} de tostado${Math.abs(tot-g)>1?` (${tot>g?"sobran":"faltan"} ${num(Math.abs(tot-g),0)} g)`:""}`:""}`; }
+    $("#fcalc").textContent = t;
+  };
+  $("#frm").oninput = calc; calc();
+  $("#fx").onclick = ()=>$("#dlg").close();
+  $("#dlg").showModal();
+}
+$("#frm").onsubmit = async e=>{
+  e.preventDefault();
+  if(!fk) return;
+  const s = S[fk], F = e.target, err = $("#ferr"); err.textContent = "";
+  const row = {};
+  for(const f of s.fields){
+    if(f.t==="orig") continue;
+    const raw = F.elements[f.k].value.trim();
+    if(f.req && !raw) return err.textContent = "Falta: " + f.l;
+    row[f.k] = f.t==="number" ? readNum(raw) : raw === "" && (f.t==="date") ? null : raw;
+  }
+  const of = s.fields.find(f=>f.t==="orig");
+  if(of){
+    const list = [...F.querySelectorAll(".orow")].map(r=>({id:r.querySelector(".oid").value, a:+(r.querySelector(".oid").selectedOptions[0]?.dataset.a||0), q:readNum(r.querySelector(".oq").value)})).filter(o=>o.id||o.q);
+    if(!list.length) return err.textContent = "Indica de qué lote viene";
+    const tot = {};
+    for(const o of list){ if(!o.id || !(o.q>0)) return err.textContent = "Cada lote necesita lote y cantidad"; tot[o.id] = (tot[o.id]||0) + o.q; }
+    for(const o of list){ if(tot[o.id] > o.a + 0.0001) return err.textContent = `No alcanza: ese lote tiene ${num(o.a, of.u==="kg"?1:0)} ${of.u} disponibles`; }
+    row[of.k] = list.map(o=> of.src==="P" ? {codigo:o.id, kg:o.q} : {id:o.id, g:Math.round(o.q)});
+  }
+  if(fk==="E"){ row.unidades = Math.round(row.unidades||0); if(!row.vence){ const d = parseDay(row.fecha) || new Date(); d.setMonth(d.getMonth()+6); row.vence = ymd(d); } }
+  if(fx && s.avail){ const used = fk==="P" ? usedP(fx.codigo) : usedV(fx.codigo)/1000; const tot = fk==="P" ? row.kg : row.excelso_kg;
+    if(tot < used - 0.0001) return err.textContent = `Ya se usaron ${num(used,2)} kg de este lote en la etapa siguiente`; }
+  row.id = fx ? fx.id : uuid();
+  row.codigo = fx ? fx.codigo : nextCode(s.pre, row.fecha, D[fk].map(r=>r.codigo));
+  row.ultimo_cambio_por = me;
+  const {error} = await sb.from(s.tb).upsert(row);
+  if(error) return err.textContent = "No se pudo guardar: " + error.message;
+  $("#dlg").close(); flash(`${row.codigo} guardado.`); load(fk);
+};
+
+document.addEventListener("click", async e=>{
+  const b = e.target.closest("[data-tr],[data-ed],[data-del],[data-asg]"); if(!b) return;
+  if(b.dataset.tr){ q = b.dataset.tr; location.hash = "rastrear"; if(route()==="rastrear") render(); scrollTo(0,0); return; }
+  const k = {pergamino:"P", trilla:"V", empaque:"E"}[route()];
+  if(b.dataset.ed){ openForm(k, D[k].find(x=>x.id===b.dataset.ed)); return; }
+  if(b.dataset.del){
+    const x = D[k].find(y=>y.id===b.dataset.del); if(!x) return;
+    if(S[k].used(x)) return flash(`${x.codigo} ya se usó en la etapa siguiente: no se puede borrar.`);
+    if(!confirm(`¿Borrar ${x.codigo}?`)) return;
+    const {error} = await sb.from(S[k].tb).delete().eq("id", x.id);
+    if(error) flash("No se pudo borrar: " + error.message); else load(k);
+  }
+  if(b.dataset.asg) asignar(b.dataset.asg);
+});
+
+/* ---------- tuestes: los de Artisan y los de la app, con su lote verde ---------- */
+function vTuestes(v){
+  const ts = liveT();
+  v.innerHTML = `<div class="head"><div><h2>Tuestes</h2><p>Todas las tandas: las que sube el sincronizador de Artisan y las que tuestas en «Tostar». Asigna a cada una su lote de café verde para que descuente del almacén.</p></div><a class="btn primary" href="../tostar/">Tostar ahora</a></div>` +
+  (ts.length ? `<div class="card" style="padding:4px 12px"><table class="stack"><thead><tr><th>Tanda</th><th>Fecha</th><th>Lote verde</th><th>Verde → tostado</th><th>Merma</th><th>Nivel</th><th>Sin empacar</th><th></th></tr></thead><tbody>${ts.map(t=>{
+    const a = availT(t);
+    return `<tr><td class="code" data-l="Tanda">#${esc(t.lote)} ${t.fuente==="app"?'<span class="tag ok">app</span>':'<span class="tag">Artisan</span>'}</td><td data-l="Fecha">${esc(dayLabel(t.fecha))}</td>
+      <td data-l="Lote verde">${t.lote_verde ? esc(t.lote_verde) : `<span class="tag warn">sin lote</span>`}${t.origen && !t.lote_verde ? `<br><small class="meta">${esc(t.origen)}</small>` : ""}</td>
+      <td data-l="Verde → tostado">${num(t.verde_g,0)} → ${+t.tostado_g>0 ? num(t.tostado_g,0)+" g" : '<span class="tag warn">falta pesar</span>'}</td>
+      <td data-l="Merma">${+t.tostado_g>0&&+t.verde_g>0 ? pct((1-t.tostado_g/t.verde_g)*100) : "—"}</td><td data-l="Nivel">${esc(t.nivel||"—")}</td>
+      <td data-l="Sin empacar" class="av ${a!=null&&a<=0?"zero":""}">${a==null ? "—" : a<=0 ? "empacado" : kgs(a,2)}</td>
+      <td><div class="acts"><button class="btn small" data-tr="#${esc(t.lote)}">Rastrear</button>${missing?"":`<button class="btn small" data-asg="${t.id}">${t.lote_verde?"Cambiar lote":"Asignar lote"}</button>`}</div></td></tr>`; }).join("")}</tbody></table></div>`
+  : `<div class="empty">Todavía no hay tandas.</div>`);
+}
+function asignar(id){
+  const t = D.T.find(x=>x.id===id); if(!t) return;
+  const vs = D.V.filter(x=>availV(x) + (t.lote_verde===x.codigo ? +t.verde_g : 0) >= +t.verde_g - 0.5 || x.codigo===t.lote_verde);
+  fk = null; $("#frm").oninput = null;
+  $("#frm").innerHTML = `<h2>${esc(tName(t))}</h2><p class="meta">${esc(dayLabel(t.fecha))} · ${num(t.verde_g,0)} g de verde${t.origen?" · Artisan: "+esc(t.origen):""}</p>
+    <label for="asg">Lote de café verde</label><select id="asg"><option value="">Sin lote</option>${vs.map(x=>`<option value="${esc(x.codigo)}" ${x.codigo===t.lote_verde?"selected":""}>${esc(x.codigo)} · ${esc(vName(x.codigo)||"—")} · ${kgs(availV(x))} disp.</option>`).join("")}</select>
+    ${vs.length?"":`<p class="meta">Ningún lote verde tiene ${num(t.verde_g,0)} g disponibles. Registra la trilla primero.</p>`}
+    <div class="foot"><button class="btn primary" type="button" id="asg-ok">Guardar</button><button class="btn ghost" type="button" id="fx">Cancelar</button><span class="err" id="ferr"></span></div>`;
+  $("#fx").onclick = ()=>$("#dlg").close();
+  $("#asg-ok").onclick = async ()=>{
+    const c = $("#asg").value || null, patch = {lote_verde:c, ultimo_cambio_por:me};
+    if(c && (!t.origen || /^V-\d{4}-\d+/.test(t.origen))) patch.origen = `${c}${vName(c)?" · "+vName(c):""}`;
+    const {error} = await sb.from("tostiones").update(patch).eq("id", t.id);
+    if(error) return $("#ferr").textContent = "No se pudo guardar: " + error.message;
+    $("#dlg").close(); load("T");
+  };
+  $("#dlg").showModal();
+}
+
+/* ---------- rastrear: de dónde viene y a dónde fue ---------- */
+function find(code){
+  code = code.trim(); if(!code) return null;
+  const m = /^(?:T|#|TANDA\s*#?)?\s*(\d+)$/i.exec(code);
+  if(m){ const t = D.T.find(x=>String(x.lote)===m[1]); return t ? {k:"T", x:t} : null; }
+  const C = code.toUpperCase();
+  for(const k of ["P","V","E"]){ const x = D[k].find(y=>y.codigo.toUpperCase()===C); if(x) return {k, x}; }
+  return null;
+}
+const nodeId = n => n.k==="T" ? n.x.id : n.x.codigo;
+function up(n, seen=new Set()){
+  if(seen.has(nodeId(n))) return {...n, kids:[]}; seen.add(nodeId(n));
+  let kids = [];
+  if(n.k==="E") kids = (n.x.tandas||[]).map(o=>{ const t = D.T.find(y=>y.id===o.id); return t ? {...up({k:"T", x:t}, seen), q:`${num(o.g,0)} g`} : null; });
+  if(n.k==="T" && n.x.lote_verde){ const v = D.V.find(y=>y.codigo===n.x.lote_verde); if(v) kids = [{...up({k:"V", x:v}, seen), q:`${num(n.x.verde_g,0)} g`}]; }
+  if(n.k==="V") kids = (n.x.origen||[]).map(o=>{ const p = D.P.find(y=>y.codigo===o.codigo); return p ? {k:"P", x:p, kids:[], q:`${num(o.kg,1)} kg`} : null; });
+  return {...n, kids:kids.filter(Boolean)};
+}
+function down(n, seen=new Set()){
+  if(seen.has(nodeId(n))) return {...n, kids:[]}; seen.add(nodeId(n));
+  let kids = [];
+  if(n.k==="P") kids = D.V.filter(v=>(v.origen||[]).some(o=>o.codigo===n.x.codigo)).map(v=>({...down({k:"V", x:v}, seen), q:`${num((v.origen.find(o=>o.codigo===n.x.codigo)||{}).kg,1)} kg`}));
+  if(n.k==="V") kids = liveT().filter(t=>t.lote_verde===n.x.codigo).map(t=>({...down({k:"T", x:t}, seen), q:`${num(t.verde_g,0)} g`}));
+  if(n.k==="T"){
+    kids = D.E.filter(e=>(e.tandas||[]).some(o=>o.id===n.x.id)).map(e=>({k:"E", x:e, kids:[], q:`${num((e.tandas.find(o=>o.id===n.x.id)||{}).g,0)} g`}));
+    (n.x.pedidos||[]).forEach(id=>{ const o = D.O.find(y=>y.id===id); if(o) kids.push({k:"O", x:o, kids:[]}); });
+  }
+  return {...n, kids};
+}
+const LBL = {P:"PERGAMINO", V:"VERDE", T:"TUESTE", E:"EMPAQUE", O:"PEDIDO"};
+function nodeTxt(n){
+  const x = n.x;
+  if(n.k==="P") return [x.proveedor, x.municipio, x.altitud?x.altitud+" msnm":"", x.variedad, x.proceso, num(x.kg,1)+" kg", x.humedad!=null?`humedad ${num(x.humedad,1)} %`:""];
+  if(n.k==="V") return [num(x.excelso_kg,1)+" kg excelso", factor(x)?"factor "+num(factor(x),1):"", x.humedad!=null?`humedad ${num(x.humedad,1)} %`:"", x.densidad!=null?`${num(x.densidad,0)} g/L`:""];
+  if(n.k==="T") return [x.titulo && !["Perfil de tueste","Tostado en la app"].includes(x.titulo) ? x.titulo : "", x.nivel, `${num(x.verde_g,0)} → ${+x.tostado_g>0?num(x.tostado_g,0)+" g":"sin pesar"}`, x.duracion_s?mmss(x.duracion_s)+" min":"", x.fuente==="app"?"tostada en la app":"Artisan"];
+  if(n.k==="E") return [`${x.unidades} × ${x.presentacion}`, x.molienda, "vence " + dayLabel(x.vence)];
+  if(n.k==="O") return [(x.items||[]).map(i=>`${i.cant} × ${i.tam}`).join(", "), {nuevo:"por tostar", tostando:"tostado, por empacar", listo:"listo para entregar", entregado:"entregado", anulado:"anulado"}[x.estado] || x.estado];
+  return [];
+}
+function treeH(n, hit){
+  const title = n.k==="T" ? tName(n.x) : n.k==="O" ? (n.x.cliente || "Para la tienda") : n.x.codigo;
+  const when = n.k==="O" ? (n.x.fecha ? "entrega " + dayLabel(n.x.fecha) : "") : dayLabel(n.x.fecha);
+  return `<div class="node ${nodeId(n)===hit?"hit":""}"><span class="tg">${LBL[n.k]}</span><b>${esc(title)}</b> · ${esc(when)}${n.q?` <span class="meta">(${esc(n.q)})</span>`:""}<p>${esc(nodeTxt(n).filter(Boolean).join(" · "))}</p></div>`
+    + (n.kids.length ? `<div class="tree">${n.kids.map(k=>treeH(k, hit)).join("")}</div>` : "");
+}
+function ficha(u){
+  const P = [], T = []; const walk = n => { if(n.k==="P") P.push(n.x); if(n.k==="T") T.push(n.x); n.kids.forEach(walk); }; walk(u);
+  if(!P.length) return "";
+  const uq = a => [...new Set(a.filter(Boolean))].join(", "), alt = P.map(p=>p.altitud).filter(Boolean);
+  const L = [`Café del Dormilón · lote ${u.k==="T" ? tName(u.x) : u.x.codigo}`, `Origen: ${uq(P.map(p=>[p.proveedor,p.municipio].filter(Boolean).join(", ")))}`];
+  if(alt.length) L.push(`Altitud: ${Math.min(...alt)===Math.max(...alt) ? alt[0] : Math.min(...alt)+"–"+Math.max(...alt)} msnm`);
+  if(uq(P.map(p=>p.variedad))) L.push("Variedad: " + uq(P.map(p=>p.variedad)));
+  if(uq(P.map(p=>p.proceso))) L.push("Proceso: " + uq(P.map(p=>p.proceso)));
+  if(T.length){ L.push("Tostado: " + uq(T.map(t=>dayLabel(t.fecha)))); if(uq(T.map(t=>t.nivel))) L.push("Tueste: " + uq(T.map(t=>t.nivel))); }
+  if(u.k==="E") L.push(`Presentación: ${u.x.presentacion}${u.x.molienda?" · "+u.x.molienda:""}`, "Consumir antes de: " + dayLabel(u.x.vence));
+  return L.join("\n");
+}
+function vTrace(v){
+  const codes = [...D.E.map(x=>x.codigo), ...liveT().slice(0,60).map(t=>"#"+t.lote), ...D.V.map(x=>x.codigo), ...D.P.map(x=>x.codigo)];
+  v.innerHTML = `<div class="head"><div><h2>Rastrear un lote</h2><p>Escribe el código de la bolsa (E-…), una tanda (#31), un lote verde (V-…) o una compra (P-…). Si hay un reclamo, aquí ves de qué finca vino y a qué clientes llegó el mismo café.</p></div></div>
+    <form class="srch" id="sf"><input id="sq" list="dl-codes" value="${esc(q)}" placeholder="E-2612-01" aria-label="Código"><datalist id="dl-codes">${codes.map(c=>`<option value="${esc(c)}">`).join("")}</datalist><button class="btn primary">Rastrear</button></form><div id="res"></div>`;
+  $("#sf").onsubmit = e=>{ e.preventDefault(); q = $("#sq").value.trim(); vTrace(v); };
+  if(!q) return $("#res").innerHTML = `<p class="meta">También puedes tocar «Rastrear» en cualquier tabla.</p>`;
+  const n = find(q);
+  if(!n) return $("#res").innerHTML = `<div class="card" style="border-color:var(--ember)">No encontré «${esc(q)}».</div>`;
+  const u = up(n), d = down(n), hit = nodeId(n), fc = ficha(u);
+  $("#res").innerHTML = `<div class="cols"><div><h3 class="k">De dónde viene</h3>${treeH(u, hit)}</div><div><h3 class="k">A dónde fue</h3>${d.kids.length ? treeH(d, hit) : `<p class="meta">Todavía no se ha usado en la etapa siguiente.</p>`}</div></div>`
+    + (fc ? `<h3 class="k" style="margin:22px 0 8px">Ficha para el cliente</h3><div class="ficha" id="fc"></div><p><button class="btn" id="cf">Copiar ficha</button></p>` : "");
+  if(fc){ $("#fc").textContent = fc; $("#cf").onclick = async ()=>{ try{ await navigator.clipboard.writeText(fc); flash("Ficha copiada."); }catch{ flash("No se pudo copiar."); } }; }
+}
+
+requireSession(()=>{ ["P","V","E","T","O"].forEach(load); live(); render(); });
+}
+</script>
+</body>
+</html>
