@@ -26,7 +26,8 @@ body{background:var(--bg)}
 .bar .btn{color:var(--band-ink);border-color:#5a4232}
 /* lecturas */
 .wrap{max-width:1500px;margin:0 auto;padding:14px 16px 40px}
-.reads{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.reads{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.rd.eta b{color:#E7C26B}
 .rd{background:var(--band);color:var(--band-ink);border-radius:16px;padding:10px 14px;display:flex;flex-direction:column;gap:2px}
 .rd .k{color:var(--band-muted)}
 .rd b{font:400 clamp(1.6rem,4vw,2.8rem)/1.05 "Young Serif",Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -56,6 +57,7 @@ body{background:var(--bg)}
     <div class="rd et" id="rd-et"><span class="k">Aire (ET)</span><b id="v-et">—</b><small id="v-et-s">&nbsp;</small></div>
     <div class="rd"><span class="k">Subida</span><b id="v-ror">—</b><small>°C por minuto</small></div>
     <div class="rd time"><span class="k" id="v-time-k">Tiempo</span><b id="v-time">0:00</b><small id="v-time-s">Precalentando</small></div>
+    <div class="rd eta"><span class="k" id="v-eta-k">Próximo evento</span><b id="v-eta">—</b><small id="v-eta-s">Después de la carga</small></div>
     <div class="rd"><span class="k">Referencia</span><b id="v-ref">—</b><small id="v-ref-s">Sin perfil de fondo</small></div>
   </section>
   <div class="phases" id="phases">
@@ -442,10 +444,20 @@ function pjTxt(p){
 }
 function renderProy(){
   const box = $("#pj"); const on = !!(run && !run.done);
-  box.hidden = !on; if(!on) return;
+  box.hidden = !on;
+  if(!on){ $("#v-eta-k").textContent = "Próximo evento"; $("#v-eta").textContent = "—"; $("#v-eta-s").textContent = run && run.done ? "Tanda terminada" : "Después de la carga"; return; }
   const ev = run.ev;
   $("#pj-dry").textContent = ev.dry!=null ? `Marcado ${mmss(ev.dry)}` : PROY ? pjTxt(PROY.dry) : (ev.tp==null ? "Después del retorno" : "Calculando…");
   $("#pj-fcs").textContent = ev.fcs!=null ? `Marcado ${mmss(ev.fcs)}` : PROY ? pjTxt(PROY.fcs) : (ev.tp==null ? "Después del retorno" : "Calculando…");
+  // indicador grande, como el de Artisan: el próximo evento (secado, 1er crack, descarga) y cuánto falta. Se recalcula solo cada segundo.
+  const sig = run && !run.done ? [["dry","Secado"],["fcs","1er crack"],["drop","Descarga"]].find(([k])=>run.ev[k]==null) : null;
+  if(!sig){ $("#v-eta-k").textContent = "Próximo evento"; $("#v-eta").textContent = "—"; $("#v-eta-s").textContent = run && run.done ? "Tanda terminada" : "Después de la carga"; }
+  else {
+    const p = PROY && PROY[sig[0]];
+    $("#v-eta-k").textContent = sig[1] + " en";
+    $("#v-eta").textContent = !p ? "…" : p.hecho ? "ya" : p.tau==null ? "—" : mmss(Math.round(p.tau));
+    $("#v-eta-s").textContent = !p ? (run.ev.tp==null ? "Después del retorno" : "Calculando…") : p.hecho ? `Llegó a ${num(p.meta,0)}° · márcalo` : p.tau==null ? "No alcanza a este ritmo" : `hacia el ${mmss(Math.round(PROY.tn + p.tau))} · ${num(p.meta,0)}°`;
+  }
   $("#pj-drop").textContent = PROY ? pjTxt(PROY.drop) : (ev.tp==null ? "Después del retorno" : "Calculando…");
   const dp = PROY && PROY.dtr; $("#pj-dtr-p").hidden = !dp;
   if(dp) $("#pj-dtr-t").textContent = dp.tau <= 0 ? `Ya pasó el ${num(dp.pct,0)} % de desarrollo` : `${num(dp.pct,0)} % → en ${mmss(Math.round(dp.tau))} · hacia el ${mmss(Math.round(dp.abs))}`;
