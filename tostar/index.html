@@ -147,6 +147,18 @@ body{background:var(--bg)}
         <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="pj-auto"> Marcar el secado solo al llegar</label>
       </div>
 
+      <div class="box" id="alm">
+        <h2>Alarmas por evento <span class="meta" style="text-transform:none;letter-spacing:0">· suenan y avisan en pantalla</span></h2>
+        <div id="alm-l"></div>
+        <div class="two" style="margin-top:10px">
+          <div><label for="alm-t">Cuándo</label><select id="alm-t"><option value="antes">Antes de (proyección)</option><option value="tras">Después de</option></select></div>
+          <div><label for="alm-e">Evento</label><select id="alm-e"></select></div>
+          <div><label for="alm-s">Segundos</label><input id="alm-s" type="number" inputmode="numeric" min="0" max="900" value="30"></div>
+          <div><label for="alm-m">Mensaje (opcional)</label><input id="alm-m" placeholder="Ej. Baja el fuego" autocomplete="off"></div>
+        </div>
+        <div class="row"><button class="btn small" id="alm-add" type="button">Agregar alarma</button></div>
+      </div>
+
       <div class="box" id="auc" hidden>
         <h2>Área bajo la curva <span class="meta" style="text-transform:none;letter-spacing:0">· °C·min sobre la base</span></h2>
         <div class="two">
@@ -227,7 +239,7 @@ body{background:var(--bg)}
 {
 /* ================= estado ================= */
 const CFG_KEY = "tostar-config", DRAFT_KEY = "tostar-borrador", REF_KEY = "tostar-ref";
-const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1, auto:true, tDry:150, tFc:196, tDrop:210, dtr:15, aucBase:100, autoDry:false}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
+const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1, auto:true, tDry:150, tFc:196, tDrop:210, dtr:15, aucBase:100, autoDry:false, alarmas:[{id:"d-dry",t:"antes",e:"dry",s:20,m:""},{id:"d-fcs",t:"antes",e:"fcs",s:30,m:""},{id:"d-drop",t:"antes",e:"drop",s:30,m:""}]}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
 const saveCfg = () => { try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch{} };
 
 const R = { bt:null, et:null, seenBt:0, seenEt:0 };   // lecturas en vivo
@@ -356,7 +368,7 @@ function tick(){
       calcRor(); detectTP(); checkAlarms(); autoSecado();
     }
   }
-  calcProy(); nTick++; autoCarga(); prePush();
+  calcProy(); checkAlarmasEv(); nTick++; autoCarga(); prePush();
   draw(); readouts();
   if(run && now() - (run.savedAt||0) > 5000) saveDraft();
 }
@@ -501,6 +513,40 @@ function renderAuc(){
 }
 $("#auc-base").value = cfg.aucBase;
 $("#auc-base").onchange = ()=>{ const v = readNum($("#auc-base").value); cfg.aucBase = v>=0 ? v : 100; saveCfg(); renderAuc(); };
+/* ================= alarmas por evento ================= */
+/* «Antes de» usa la proyección (suena cuando faltan N s para el secado, el 1er crack o la descarga).
+   «Después de» cuenta desde que marcas el evento (0 s = justo al marcarlo). Cada alarma suena una vez por tueste. */
+const EVN = {charge:"la carga", tp:"el retorno", dry:"el secado", fcs:"el 1er crack", fce:"el fin del 1er crack", scs:"el 2º crack", drop:"la descarga"};
+const EVD = {charge:"de la carga", tp:"del retorno", dry:"del secado", fcs:"del 1er crack", fce:"del fin del 1er crack", scs:"del 2º crack", drop:"de la descarga"};
+const almTxt = a => a.t==="antes" ? `${a.s} s antes ${EVD[a.e]}` : a.s>0 ? `${a.s} s después ${EVD[a.e]}` : `Al marcar ${EVN[a.e]}`;
+const almOpts = t => (t==="antes" ? ["dry","fcs","drop"] : ["charge","tp","dry","fcs","fce","scs"]).map(k=>`<option value="${k}">${k==="drop"?"Descarga":EVN[k].replace(/^(el|la) /,"").replace(/^./,c=>c.toUpperCase())}</option>`).join("");
+function renderAlm(){
+  const L = cfg.alarmas || [];
+  $("#alm-l").innerHTML = L.length ? L.map(a=>`<div class="row" style="justify-content:space-between;margin-top:6px"><span>${esc(almTxt(a))}${a.m?` · <i>${esc(a.m)}</i>`:""}</span><button type="button" class="btn small ghost" data-del="${esc(a.id)}" aria-label="Quitar alarma">✕</button></div>`).join("") : `<p class="small-note">Sin alarmas por evento.</p>`;
+}
+function checkAlarmasEv(){
+  if(!run || run.done) return;
+  run.alF = run.alF || {};
+  const last = run.s.length ? run.s[run.s.length-1].t : 0;
+  const sonar = [];
+  (cfg.alarmas || []).forEach(a=>{
+    if(run.alF[a.id]) return;
+    let ok = false;
+    if(a.t==="antes"){ const p = PROY && PROY[a.e]; ok = !!p && !p.hecho && run.ev[a.e]==null && p.tau!=null && p.tau <= a.s; }
+    else { const te = run.ev[a.e]; ok = te!=null && last >= te + (+a.s||0); }
+    if(ok){ run.alF[a.id] = 1; sonar.push(a.m || almTxt(a)); }
+  });
+  if(sonar.length){ beep(); flash("⏰ " + [...new Set(sonar)].join(" · "), 7000); }   // varias a la vez: un solo aviso
+}
+$("#alm-t").onchange = ()=>{ $("#alm-e").innerHTML = almOpts($("#alm-t").value); };
+$("#alm-e").innerHTML = almOpts("antes");
+$("#alm-add").onclick = ()=>{
+  const s = Math.max(0, Math.round(readNum($("#alm-s").value) || 0));
+  cfg.alarmas = [...(cfg.alarmas || []), {id:"u"+Date.now(), t:$("#alm-t").value, e:$("#alm-e").value, s, m:$("#alm-m").value.trim()}];
+  $("#alm-m").value = ""; saveCfg(); renderAlm();
+};
+$("#alm-l").onclick = e=>{ const b = e.target.closest("[data-del]"); if(!b) return; cfg.alarmas = (cfg.alarmas||[]).filter(a=>a.id!==b.dataset.del); saveCfg(); renderAlm(); };
+renderAlm();
 function calcRor(){
   const s = run.s, i = s.length-1, p = s[i];
   let j = i; while(j>0 && p.t - s[j].t < 30) j--;
