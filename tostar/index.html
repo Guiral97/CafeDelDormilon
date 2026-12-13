@@ -413,13 +413,13 @@ function ajusteBT(){
   let q = solve([[pts.length,sum(1),sum(2)],[sum(1),sum(2),sum(3)],[sum(2),sum(3),sum(4)]], [sy(0),sy(1),sy(2)]);
   if(!q || q[2] > 0){ const l = solve([[pts.length,sum(1)],[sum(1),sum(2)]], [sy(0),sy(1)]); if(!l) return null; q = [l[0], l[1], 0]; }   // la subida no acelera
   // la subida por minuto cae como una exponencial: RoR(τ) = b·e^(−τ/λ). λ sale de la curvatura, acotada a 150–600 s
-  const lam = q[1] > 0.02 && q[2] < 0 ? Math.min(600, Math.max(150, q[1]/(-2*q[2]))) : 600;
+  const lam = q[1] > 0.02 && q[2] < 0 ? Math.min(900, Math.max(240, q[1]/(-2*q[2]))) : 600;   // 4–15 min
   return {a:q[0], b:q[1], lam, tn};
 }
 const bt_en = (f, tau) => f.a + f.b*f.lam*(1 - Math.exp(-tau/f.lam));
 function tauHasta(f, meta){   // segundos desde ahora hasta llegar a `meta` °C, o null si no llega
   if(f.a >= meta) return 0; if(f.b <= 0.02) return null;
-  const r = (meta - f.a)/(f.b*f.lam); if(r >= 0.97) return null;
+  const r = (meta - f.a)/(f.b*f.lam); if(r >= 0.995) return null;
   const tau = -f.lam*Math.log(1 - r);
   return tau <= 1200 ? tau : null;
 }
@@ -428,6 +428,7 @@ let pjMem = {};   // última proyección, para que el tiempo no salte de un segu
 function calcProy(){
   PROY = null;
   if(!run || run.done || run.ev.tp==null){ pjMem = {}; return; }
+  if(run.s[run.s.length-1].t - run.ev.tp < 40) return;   // justo después del retorno la subida todavía no dice nada
   const f = ajusteBT(); if(!f) return;
   const m = metas(), r = {f, tn:f.tn};
   ["dry","fcs","drop"].forEach(k=>{
@@ -805,7 +806,7 @@ function draw0(){
     [["dry","Secado"],["fcs","1er crack"],["drop","Descarga"]].forEach(([k,lab])=>{
       const p = PROY[k]; if(!p) return;
       g.strokeStyle = C.muted; g.globalAlpha = .35; g.setLineDash([2,5]); g.beginPath(); g.moveTo(L, y(m[k])); g.lineTo(W-Rr, y(m[k])); g.stroke(); g.globalAlpha = 1; g.setLineDash([]);
-      g.fillStyle = C.muted; g.textAlign = "left"; g.fillText(`${lab} ${num(m[k],0)}°`, L+4, y(m[k])-4);
+      g.fillStyle = C.muted; g.textAlign = "left"; g.fillText(`${lab} ${num(m[k],0)}°${p.tau==null && !p.hecho ? " · no alcanza a este ritmo" : ""}`, L+4, y(m[k])-4);
       if(p.tau!=null && !p.hecho){ const xx = x(PROY.tn + p.tau);
         const dr = k==="drop";   // la descarga va más marcada: línea más gruesa y punto donde la curva proyectada toca la meta
         g.strokeStyle = C.bt; g.globalAlpha = dr ? .9 : .55; g.lineWidth = dr ? 2 : 1; g.setLineDash(dr ? [6,3] : [2,4]); g.beginPath(); g.moveTo(xx, y(m[k])); g.lineTo(xx, T+ih); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 1;
@@ -815,7 +816,7 @@ function draw0(){
     if(PROY.dtr && PROY.dtr.tau > 0){ const xx = x(PROY.dtr.abs);
       g.strokeStyle = C.muted; g.globalAlpha = .6; g.setLineDash([2,4]); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, T+ih); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
       g.fillStyle = C.ink; g.textAlign = "center"; g.fillText(`${num(PROY.dtr.pct,0)} % desarrollo ≈ ${mmss(Math.round(PROY.dtr.abs))}`, Math.min(Math.max(xx, L+60), W-Rr-60), T+ih-6-39); }
-    const horizonte = Math.min(900, Math.max(...["dry","fcs","drop"].map(k=>PROY[k] && PROY[k].tau!=null ? PROY[k].tau + 10 : 0), 60));
+    const horizonte = Math.min(900, Math.max(...["dry","fcs","drop"].map(k=>PROY[k] && PROY[k].tau!=null ? PROY[k].tau + 10 : 0), 240));
     g.strokeStyle = C.bt; g.lineWidth = 2; g.globalAlpha = .75; g.setLineDash([3,4]); g.beginPath();
     for(let tau = 0; tau <= horizonte; tau += 3){ const v = bt_en(f, tau); const px = x(PROY.tn + tau); tau===0 ? g.moveTo(px, y(v)) : g.lineTo(px, y(v)); }
     g.stroke(); g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 1;
