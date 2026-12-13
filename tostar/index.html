@@ -105,6 +105,7 @@ body{background:var(--bg)}
 .row input{flex:1}
 .small-note{font-size:.82rem;color:var(--muted);margin:6px 0 0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.two .w2{grid-column:1/-1}
 .msg{padding:12px 14px;border-radius:12px;background:var(--card);border:1.5px solid var(--accent);margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .msg span{flex:1 1 240px;font-weight:600}
 /* control flotante de fuego y aire: queda encima de todo, sin mover ni tapar los botones de eventos */
@@ -125,6 +126,7 @@ body{background:var(--bg)}
     <aside class="ctrl">
       <div class="box" id="setup">
         <h2>Antes de cargar</h2>
+        <button type="button" class="btn small" id="s-rep" hidden style="width:100%;justify-content:center;margin:2px 0 6px"></button>
         <label for="s-lote">Lote de café verde</label>
         <select id="s-lote"><option value="">Cargando lotes…</option></select>
         <p class="small-note" id="s-lote-s"></p>
@@ -136,6 +138,7 @@ body{background:var(--bg)}
         <input id="s-titulo" placeholder="Ej. San Luis medio" autocomplete="off">
         <label for="s-ref">Perfil de referencia</label>
         <select id="s-ref"><option value="">Sin referencia</option></select>
+        <p class="small-note" id="s-ref-s"></p>
       </div>
 
       <div class="box">
@@ -239,7 +242,8 @@ body{background:var(--bg)}
     <h2 class="serif" style="font-size:1.6rem" id="sv-h">Completar tanda</h2>
     <p class="meta" id="sv-info"></p>
     <div class="two">
-      <div><label for="sv-tost">Tostado que salió (g)</label><input id="sv-tost" type="number" inputmode="numeric" min="0" step="1"></div>
+      <div class="w2"><label for="sv-tost">Tostado que salió (g)</label><input id="sv-tost" type="number" inputmode="numeric" min="0" step="1" style="font-size:2rem;font-weight:800;min-height:64px;text-align:center" autocomplete="off">
+        <div class="row" style="margin-top:6px;flex-wrap:wrap" id="sv-q"><button type="button" class="btn small" data-d="-50">−50</button><button type="button" class="btn small" data-d="-10">−10</button><button type="button" class="btn small" data-d="10">+10</button><button type="button" class="btn small" data-d="50">+50</button><button type="button" class="btn small ghost" id="sv-esp" hidden>Usar el esperado</button></div></div>
       <div><label for="sv-nivel">Nivel</label><select id="sv-nivel"><option value="">—</option><option>Claro</option><option>Medio</option><option>Medio-oscuro</option><option>Oscuro</option></select></div>
       <div><label for="sv-hum">Humedad del tostado (%)</label><input id="sv-hum" inputmode="decimal" placeholder="Opcional"></div>
       <div><label for="sv-den">Densidad del tostado (g/L)</label><input id="sv-den" inputmode="numeric" placeholder="Opcional"></div>
@@ -603,6 +607,7 @@ function mark(k, auto){
     if(run && run.done && !run.saved && !confirm("La tanda anterior no se ha guardado. ¿Empezar otra y perderla?")) return;
     const gas = run ? run.gas : pre.gas, aire = run ? run.aire : pre.aire;
     run = {t0:now(), s:[], ev:{charge:0}, ctl:[], notes:[], gas, aire, done:false, setup:readSetup(), chargeBt:+R.bt.toFixed(1)};
+    try{ localStorage.setItem("tostar-ultimo", JSON.stringify({lote_verde: run.setup.lote_verde, verde_g: run.setup.verde_g, titulo: run.setup.titulo})); }catch{}
     run.pre = prePack(auto ? auto.peak.n : nTick);   // el precalentamiento queda en la curva, a la izquierda de la carga
     if(gas!=null) run.ctl.push({t:0,k:"gas",v:gas});
     if(aire!=null) run.ctl.push({t:0,k:"aire",v:aire});
@@ -916,14 +921,39 @@ async function loadLots(){
   const av = lots.filter(l=>l.disp > 50 || l.codigo===keep);
   sel.innerHTML = `<option value="">${av.length ? "Elige el lote…" : "No hay café verde en el almacén"}</option>` + av.map(l=>`<option value="${esc(l.codigo)}">${esc(l.codigo)}${l.txt?" · "+esc(l.txt):""} · ${num(l.disp/1000,1)} kg</option>`).join("");
   if(av.some(l=>l.codigo===keep)) sel.value = keep;
-  lotInfo();
+  lotInfo(); sugerirRef(); renderRep();
 }
 function lotInfo(){
   const l = lots.find(x=>x.codigo===$("#s-lote").value);
   $("#s-lote-s").textContent = l ? [`Quedan ${num(l.disp/1000,2)} kg`, l.humedad!=null?`humedad ${num(l.humedad,1)} %`:"", l.densidad!=null?`densidad ${num(l.densidad,0)} g/L`:""].filter(Boolean).join(" · ") : "";
   try{ localStorage.setItem("tostar-lote", $("#s-lote").value); }catch{}
 }
-$("#s-lote").onchange = lotInfo;
+$("#s-lote").onchange = ()=>{ lotInfo(); sugerirRef(); };
+/* la app sugiere sola la referencia (el último tueste del mismo lote) y deja repetir la tanda anterior con un toque */
+let refManual = false;
+function sugerirRef(){
+  if(refManual || run && !run.done) return;
+  const code = $("#s-lote").value; if(!code) return;
+  const r = refRows.find(x=>(x.origen||"").startsWith(code));
+  if(!r){ $("#s-ref-s").textContent = ""; return; }
+  $("#s-ref").value = r.id; pickRef(); $("#s-ref-s").textContent = `Sugerida: ${refName(r)}, el último tueste de este lote.`;
+}
+const ULT_KEY = "tostar-ultimo";
+const getUlt = () => { try{ return JSON.parse(localStorage.getItem(ULT_KEY)); }catch{ return null; } };
+function renderRep(){
+  const u = getUlt(), b = $("#s-rep"); if(!u || !u.lote_verde && !u.titulo){ b.hidden = true; return; }
+  const ya = $("#s-lote").value===(u.lote_verde||"") && +$("#s-verde").value===u.verde_g && $("#s-titulo").value.trim()===(u.titulo||"");
+  b.hidden = ya; b.textContent = `Repetir la anterior · ${[u.lote_verde, num(u.verde_g,0)+" g", u.titulo].filter(Boolean).join(" · ")}`;
+}
+$("#s-rep").onclick = ()=>{
+  const u = getUlt(); if(!u) return;
+  if(u.lote_verde && [...$("#s-lote").options].some(o=>o.value===u.lote_verde)) $("#s-lote").value = u.lote_verde;
+  $("#s-verde").value = u.verde_g; $("#s-titulo").value = u.titulo || "";
+  lotInfo(); refManual = false; sugerirRef(); renderRep();
+  flash("Lista la tanda anterior: solo falta cargar.", 3000);
+};
+["#s-lote","#s-verde","#s-titulo"].forEach(s=>$(s).addEventListener("input", renderRep));
+$("#s-lote").addEventListener("change", renderRep);
 const refName = r => `#${r.lote ?? "?"}${r.titulo && r.titulo!=="Perfil de tueste" ? " " + r.titulo : ""}`;
 async function loadRefs(){
   const {data, error} = await sb.from("tostiones").select("id,lote,titulo,fecha,verde_g,origen").neq("estado","descartada").order("tostado_en",{ascending:false}).limit(40);
@@ -932,6 +962,7 @@ async function loadRefs(){
   const keep = (()=>{ try{ return localStorage.getItem(REF_KEY) || ""; }catch{ return ""; } })();
   $("#s-ref").innerHTML = `<option value="">Sin referencia</option>` + data.map(r=>`<option value="${r.id}">${esc(refName(r))} · ${esc(dayLabel(r.fecha))} · ${num(r.verde_g/1000,1)} kg${r.origen?" · "+esc(r.origen):""}</option>`).join("");
   if(data.some(r=>r.id===keep)){ $("#s-ref").value = keep; pickRef(); }
+  sugerirRef();
 }
 async function pickRef(){
   const id = $("#s-ref").value;
@@ -942,7 +973,7 @@ async function pickRef(){
   if(!ref) flash("Esa tanda no tiene curva guardada.");
   draw(); readouts();
 }
-$("#s-ref").onchange = pickRef;
+$("#s-ref").onchange = ()=>{ refManual = true; $("#s-ref-s").textContent = ""; pickRef(); };
 
 /* ================= guardar la tanda al descargar, completar los datos después ================= */
 /* Al descargar, la tanda se guarda sola (sin pesar) y ya puedes cargar la siguiente. Cuando el café se enfríe,
@@ -1002,6 +1033,16 @@ async function flushCola(){
 }
 setInterval(()=>{ if(getCola().length) flushCola(); }, 30000);
 
+/* peso esperado: la merma promedio de tus últimas tandas pesadas; solo sugiere, el peso lo confirmas tú */
+let mermaHist = {n:0, prom:null};
+async function loadMerma(){
+  const {data, error} = await sb.from("tostiones").select("verde_g,tostado_g,estado").not("tostado_g","is",null).order("tostado_en",{ascending:false}).limit(40);
+  if(error || !data) return;
+  const m = data.filter(t=>t.estado!=="descartada" && +t.verde_g>0 && +t.tostado_g>0).slice(0,20).map(t=>1 - t.tostado_g/t.verde_g).filter(v=>v>0.02 && v<0.4);
+  mermaHist = {n:m.length, prom: m.length >= 3 ? m.reduce((a,b)=>a+b,0)/m.length : null};
+}
+const pesoEsp = () => completing && mermaHist.prom!=null ? Math.round(completing.verde_g * (1 - mermaHist.prom)) : null;
+let mermaOdd = false;
 /* tandas de la app sin pesar */
 let pend = [];
 async function loadPend(){
@@ -1022,13 +1063,28 @@ function openCompletar(t){
   $("#sv-info").textContent = `${t.titulo} · ${dayLabel(t.fecha)} · ${t.duracion_s?mmss(t.duracion_s)+" de tueste · ":""}${num(t.verde_g,0)} g de verde${t.lote_verde?" · "+t.lote_verde:""}`;
   $("#sv-notas").value = t.notas || "";
   $("#sv-later").textContent = "Cerrar"; $("#sv-go").textContent = "Guardar datos";
-  $("#sv-err").textContent = ""; merma(); $("#d-save").showModal();
+  $("#sv-err").textContent = ""; mermaOdd = false; mermaUi(); merma(); $("#d-save").showModal(); setTimeout(()=>$("#sv-tost").focus(), 50);
 }
+function mermaUi(){   // lo esperado, según tu historial
+  const e = pesoEsp(), b = $("#sv-esp");
+  b.hidden = e==null; if(e!=null) b.textContent = `Usar el esperado · ${num(e,0)} g`;
+  $("#sv-tost").placeholder = e!=null ? String(e) : "";
+}
+const mermaPct = () => { const o = readNum($("#sv-tost").value), v = completing && completing.verde_g; return o && v ? (1 - o/v)*100 : null; };
 function merma(){
-  const o = readNum($("#sv-tost").value), v = completing && completing.verde_g;
-  $("#sv-merma").textContent = o && v ? `Merma ${pct((1-o/v)*100)}` : "";
+  const m = mermaPct(), e = pesoEsp();
+  const odd = m!=null && (m < 8 || m > 25);
+  $("#sv-merma").style.color = odd ? "var(--ember)" : "";
+  $("#sv-merma").textContent = m==null ? (e!=null ? `Esperado ≈ ${num(e,0)} g (merma promedio ${pct(mermaHist.prom*100)}, ${mermaHist.n} tandas)` : (completing ? "Sin historial todavía: la merma se aprende con lo que peses." : ""))
+    : `Merma ${pct(m)}${mermaHist.prom!=null ? ` · tu promedio ${pct(mermaHist.prom*100)}` : ""}${odd ? " · ¿está bien el peso?" : ""}`;
 }
-$("#sv-tost").oninput = merma;
+$("#sv-q").onclick = e=>{
+  const b = e.target.closest("button"); if(!b) return;
+  if(b.id==="sv-esp"){ $("#sv-tost").value = pesoEsp(); }
+  else { const base = readNum($("#sv-tost").value) || pesoEsp() || 0; $("#sv-tost").value = Math.max(0, base + (+b.dataset.d)); }
+  mermaOdd = false; merma();
+};
+$("#sv-tost").oninput = ()=>{ mermaOdd = false; merma(); };
 $("#sv-later").onclick = ()=>$("#d-save").close();
 $("#f-save").onsubmit = async e=>{
   e.preventDefault();
@@ -1036,6 +1092,8 @@ $("#f-save").onsubmit = async e=>{
   const b = $("#sv-go"); b.disabled = true; $("#sv-err").textContent = "";
   try{
     const out = Math.round(readNum($("#sv-tost").value) || 0) || null;
+    const mm = mermaPct();
+    if(mm!=null && (mm < 8 || mm > 25) && !mermaOdd){ mermaOdd = true; $("#sv-err").textContent = `La merma sale ${pct(mm)}, fuera de lo normal. Revisa el peso; si es correcto, toca «Guardar datos» otra vez.`; return; }
     const base = {tostado_g: out, estado: out ? "completa" : "nueva", notas: $("#sv-notas").value.trim(), ultimo_cambio_por: me};
     const extra = {nivel: $("#sv-nivel").value || null, humedad_tostado: readNum($("#sv-hum").value), densidad_tostado: readNum($("#sv-den").value)};
     let {error} = await sb.from("tostiones").update({...base, ...extra}).eq("id", completing.id);
@@ -1043,7 +1101,7 @@ $("#f-save").onsubmit = async e=>{
     if(error) throw error;
     $("#d-save").close();
     flash(out ? `Tanda #${completing.lote} completa.` : `Datos de la tanda #${completing.lote} guardados; sigue sin pesar.`);
-    completing = null; loadPend();
+    completing = null; loadPend(); loadMerma();
   }catch(err){
     $("#sv-err").textContent = "No se pudo guardar: " + (err.message || err) + ". Intenta otra vez.";
   }finally{ b.disabled = false; }
@@ -1074,7 +1132,7 @@ setInterval(()=>{ if($("#d-sens").open) $("#c-live").textContent = R.bt!=null ||
 /* ================= arranque ================= */
 renderEvs(); renderLv(); draw(); readouts(); setPill();
 requireSession(()=>{
-  loadLots(); loadRefs(); offerDraft(); loadPend(); flushCola();
+  loadLots(); loadRefs(); offerDraft(); loadPend(); loadMerma(); flushCola(); setTimeout(renderRep, 1200);
   if(cfg.mode==="sim") connect(false);
   else if(cfg.mode==="net") connect(false);
   else if(cfg.mode==="usb") connect(false);   // si Chrome ya dio permiso al hub, conecta sin preguntar
