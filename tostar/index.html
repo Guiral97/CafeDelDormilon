@@ -129,6 +129,18 @@ body{background:var(--bg)}
         <div class="row"><button class="btn small ghost" id="b-undo" disabled>Deshacer último</button><button class="btn small ghost" id="b-reset" hidden>Cancelar tueste</button></div>
       </div>
 
+      <div class="box" id="pj" hidden>
+        <h2>Proyección <span class="meta" style="text-transform:none;letter-spacing:0">· a este ritmo</span></h2>
+        <div class="two">
+          <div><label for="pj-tdry">Secado a (°C)</label><input id="pj-tdry" type="number" inputmode="decimal" step="1" min="100" max="190"></div>
+          <div><label for="pj-tfc">1er crack a (°C)</label><input id="pj-tfc" type="number" inputmode="decimal" step="1" min="150" max="230"></div>
+        </div>
+        <p style="margin:10px 0 0"><b>Secado</b> · <span id="pj-dry">—</span></p>
+        <p style="margin:4px 0 0"><b>1er crack</b> · <span id="pj-fcs">—</span></p>
+        <p class="small-note" id="pj-sum"></p>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="pj-auto"> Marcar el secado solo al llegar</label>
+      </div>
+
       <div class="box" id="pend" hidden>
         <h2>Por completar <span class="meta" style="text-transform:none;letter-spacing:0">· pesa cuando se enfríe</span></h2>
         <div id="pend-l"></div>
@@ -200,7 +212,7 @@ body{background:var(--bg)}
 {
 /* ================= estado ================= */
 const CFG_KEY = "tostar-config", DRAFT_KEY = "tostar-borrador", REF_KEY = "tostar-ref";
-const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1, auto:true}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
+const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1, auto:true, tDry:150, tFc:196, autoDry:false}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
 const saveCfg = () => { try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch{} };
 
 const R = { bt:null, et:null, seenBt:0, seenEt:0 };   // lecturas en vivo
@@ -326,10 +338,10 @@ function tick(){
     if(sp!==1) run.t0 = now() - t*1000;   // en simulador acelerado, el reloj avanza con las muestras
     if(!run.s.length || t > run.s[run.s.length-1].t){
       run.s.push({t, bt:+R.bt.toFixed(1), et:R.et==null?null:+R.et.toFixed(1), ror:null});
-      calcRor(); detectTP(); checkAlarms();
+      calcRor(); detectTP(); checkAlarms(); autoSecado();
     }
   }
-  nTick++; autoCarga();
+  calcProy(); nTick++; autoCarga();
   draw(); readouts();
   if(run && now() - (run.savedAt||0) > 5000) saveDraft();
 }
@@ -349,6 +361,78 @@ function autoCarga(){
   if(antes.length < 15 || Math.max(...antes.map(p=>p.bt)) - peak.bt > 4) return;
   mark("charge", {peak, buf:bufB.slice(pk)});
 }
+/* ================= proyección del secado y del 1er crack (como el «ETA» de Artisan) ================= */
+/* Con los últimos 75 s del grano se ajusta una parábola BT(τ) = a + b·τ + c·τ² (la subida por minuto va cayendo,
+   así que c ≤ 0) y se despeja cuándo llegará a la temperatura del secado y del 1er crack. */
+let PROY = null;
+function ajusteBT(){
+  const s = run.s, n = s.length; if(n < 25) return null;
+  const tn = s[n-1].t, pts = s.filter(p=>tn - p.t <= 75 && p.bt!=null).map(p=>[p.t - tn, p.bt]);
+  if(pts.length < 20) return null;
+  const sum = k => pts.reduce((a,[x])=>a + Math.pow(x,k), 0), sy = k => pts.reduce((a,[x,y])=>a + y*Math.pow(x,k), 0);
+  const solve = (M, v) => {   // eliminación gaussiana
+    const m = M.map((r,i)=>[...r, v[i]]), N = v.length;
+    for(let i=0;i<N;i++){ let p = i; for(let r=i+1;r<N;r++) if(Math.abs(m[r][i]) > Math.abs(m[p][i])) p = r;
+      [m[i], m[p]] = [m[p], m[i]]; if(Math.abs(m[i][i]) < 1e-12) return null;
+      for(let r=i+1;r<N;r++){ const f = m[r][i]/m[i][i]; for(let c=i;c<=N;c++) m[r][c] -= f*m[i][c]; } }
+    const x = Array(N).fill(0); for(let i=N-1;i>=0;i--){ x[i] = (m[i][N] - m[i].slice(i+1,N).reduce((a,c,j)=>a + c*x[i+1+j], 0)) / m[i][i]; } return x;
+  };
+  let q = solve([[pts.length,sum(1),sum(2)],[sum(1),sum(2),sum(3)],[sum(2),sum(3),sum(4)]], [sy(0),sy(1),sy(2)]);
+  if(!q || q[2] > 0){ const l = solve([[pts.length,sum(1)],[sum(1),sum(2)]], [sy(0),sy(1)]); if(!l) return null; q = [l[0], l[1], 0]; }   // la subida no acelera
+  // la subida por minuto cae como una exponencial: RoR(τ) = b·e^(−τ/λ). λ sale de la curvatura, acotada a 150–600 s
+  const lam = q[1] > 0.02 && q[2] < 0 ? Math.min(600, Math.max(150, q[1]/(-2*q[2]))) : 600;
+  return {a:q[0], b:q[1], lam, tn};
+}
+const bt_en = (f, tau) => f.a + f.b*f.lam*(1 - Math.exp(-tau/f.lam));
+function tauHasta(f, meta){   // segundos desde ahora hasta llegar a `meta` °C, o null si no llega
+  if(f.a >= meta) return 0; if(f.b <= 0.02) return null;
+  const r = (meta - f.a)/(f.b*f.lam); if(r >= 0.97) return null;
+  const tau = -f.lam*Math.log(1 - r);
+  return tau <= 1200 ? tau : null;
+}
+const metas = () => ({dry: +cfg.tDry || 150, fcs: +cfg.tFc || 196});
+let pjMem = {};   // última proyección, para que el tiempo no salte de un segundo a otro
+function calcProy(){
+  PROY = null;
+  if(!run || run.done || run.ev.tp==null){ pjMem = {}; return; }
+  const f = ajusteBT(); if(!f) return;
+  const m = metas(), r = {f, tn:f.tn};
+  ["dry","fcs"].forEach(k=>{
+    if(run.ev[k]!=null){ delete pjMem[k]; return; }
+    let tau = tauHasta(f, m[k]); const prev = pjMem[k];
+    if(prev){
+      const antes = prev.abs - f.tn;   // lo que quedaba según la proyección anterior
+      if(tau==null && antes > 0 && f.tn - prev.at < 25) tau = antes;               // un mal segundo: se mantiene la anterior
+      else if(tau!=null && antes > 0 && Math.abs(tau - antes) < 90) tau = antes*0.75 + tau*0.25;   // se suaviza
+    }
+    if(tau!=null) pjMem[k] = {abs: f.tn + tau, at: prev && tau!=null && prev.at > f.tn - 25 && tauHasta(f, m[k])==null ? prev.at : f.tn}; else delete pjMem[k];
+    r[k] = {meta:m[k], tau, hecho: run.s[run.s.length-1].bt >= m[k]};
+  });
+  PROY = r;
+}
+function autoSecado(){
+  if(cfg.autoDry && run && !run.done && run.ev.tp!=null && run.ev.dry==null && run.s[run.s.length-1].bt >= metas().dry) mark("dry");
+}
+function pjTxt(p){
+  if(!p) return "—";
+  if(p.hecho) return `Ya llegó a ${num(p.meta,0)}°`;
+  return p.tau==null ? "No alcanza a este ritmo" : `en ${mmss(Math.round(p.tau))} · hacia el ${mmss(Math.round(PROY.tn + p.tau))}`;
+}
+function renderProy(){
+  const box = $("#pj"); const on = !!(run && !run.done);
+  box.hidden = !on; if(!on) return;
+  const ev = run.ev;
+  $("#pj-dry").textContent = ev.dry!=null ? `Marcado ${mmss(ev.dry)}` : PROY ? pjTxt(PROY.dry) : (ev.tp==null ? "Después del retorno" : "Calculando…");
+  $("#pj-fcs").textContent = ev.fcs!=null ? `Marcado ${mmss(ev.fcs)}` : PROY ? pjTxt(PROY.fcs) : (ev.tp==null ? "Después del retorno" : "Calculando…");
+  if(PROY && PROY.fcs && PROY.fcs.tau!=null && ev.dry!=null && ev.fcs==null){   // desarrollo esperado si el 1er crack llega en ese momento
+    const tf = PROY.tn + PROY.fcs.tau; $("#pj-sum").textContent = `Maillard esperado ${mmss(Math.round(tf - ev.dry))}`;
+  } else $("#pj-sum").textContent = "";
+}
+$("#pj-tdry").value = cfg.tDry; $("#pj-tfc").value = cfg.tFc; $("#pj-auto").checked = !!cfg.autoDry;
+$("#pj-tdry").onchange = $("#pj-tfc").onchange = $("#pj-auto").onchange = ()=>{
+  cfg.tDry = readNum($("#pj-tdry").value) || 150; cfg.tFc = readNum($("#pj-tfc").value) || 196; cfg.autoDry = $("#pj-auto").checked;
+  saveCfg(); calcProy(); renderProy(); draw();
+};
 function calcRor(){
   const s = run.s, i = s.length-1, p = s[i];
   let j = i; while(j>0 && p.t - s[j].t < 30) j--;
@@ -483,6 +567,7 @@ function readouts(){
   $("#v-time").textContent = mmss(t);
   $("#v-time-k").textContent = run && run.done ? "Duración" : "Tiempo";
   $("#v-time-s").textContent = !run ? (R.bt!=null ? "Precalentando" : "Esperando sensores") : run.done ? "Tanda terminada" : `${num(run.setup.verde_g/1000,2)} kg cargados`;
+  renderProy();
   // fases: secado (carga → secado), maillard (secado → 1er crack), desarrollo (1er crack → descarga)
   const ev = run ? run.ev : {}, end = t || 0;
   const seg = [[0, ev.dry], [ev.dry, ev.fcs], [ev.fcs, ev.drop]];
@@ -525,7 +610,8 @@ function draw(){
   const L = 40, Rr = 36, T = 18, B = 26, iw = W-L-Rr, ih = H-T-B;
   const s = run ? run.s : [], rc = ref && ref.curva;
   const lastT = s.length ? s[s.length-1].t : 0;
-  let end = Math.max(12*60, lastT + 90, rc && rc.ev && rc.ev.drop ? rc.ev.drop + 60 : 0);
+  const tFin = PROY && PROY.fcs && PROY.fcs.tau!=null ? PROY.tn + PROY.fcs.tau + 45 : 0;
+  let end = Math.max(12*60, lastT + 90, tFin, rc && rc.ev && rc.ev.drop ? rc.ev.drop + 60 : 0);
   end = Math.ceil(end/60)*60;
   const lo = 0, hi = 280, rhi = 30;
   const x = t => L + t/end*iw, y = v => T + ih - (v-lo)/(hi-lo)*ih, yr = v => T + ih - Math.max(0, Math.min(rhi, v))/rhi*ih;
@@ -577,6 +663,22 @@ function draw(){
   path("ror", yr, C.muted, 1.5, [5,4]);
   path("et", y, C.et, 2);
   path("bt", y, C.bt, 3);
+  // proyección: temperaturas meta y curva punteada hasta el 1er crack
+  if(PROY && !run.done){
+    const m = metas(), f = PROY.f;
+    [["dry","Secado"],["fcs","1er crack"]].forEach(([k,lab])=>{
+      const p = PROY[k]; if(!p) return;
+      g.strokeStyle = C.muted; g.globalAlpha = .35; g.setLineDash([2,5]); g.beginPath(); g.moveTo(L, y(m[k])); g.lineTo(W-Rr, y(m[k])); g.stroke(); g.globalAlpha = 1; g.setLineDash([]);
+      g.fillStyle = C.muted; g.textAlign = "left"; g.fillText(`${lab} ${num(m[k],0)}°`, L+4, y(m[k])-4);
+      if(p.tau!=null && !p.hecho){ const xx = x(PROY.tn + p.tau);
+        g.strokeStyle = C.bt; g.globalAlpha = .55; g.setLineDash([2,4]); g.beginPath(); g.moveTo(xx, y(m[k])); g.lineTo(xx, T+ih); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+        g.fillStyle = C.ink; g.textAlign = "center"; g.fillText(`${lab} ≈ ${mmss(Math.round(PROY.tn + p.tau))}`, Math.min(Math.max(xx, L+40), W-Rr-40), T+ih-6-(k==="fcs"?13:0)); }
+    });
+    const horizonte = Math.min(300, Math.max(...["dry","fcs"].map(k=>PROY[k] && PROY[k].tau!=null ? PROY[k].tau + 10 : 0), 60));
+    g.strokeStyle = C.bt; g.lineWidth = 2; g.globalAlpha = .75; g.setLineDash([3,4]); g.beginPath();
+    for(let tau = 0; tau <= horizonte; tau += 3){ const v = bt_en(f, tau); const px = x(PROY.tn + tau); tau===0 ? g.moveTo(px, y(v)) : g.lineTo(px, y(v)); }
+    g.stroke(); g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 1;
+  }
   const lp = s[s.length-1];
   g.fillStyle = C.bt; g.beginPath(); g.arc(x(lp.t), y(lp.bt), 4.5, 0, 7); g.fill();
 }
