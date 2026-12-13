@@ -29,6 +29,7 @@
 .tabs a{flex:none;display:inline-flex;align-items:center;min-height:40px;border:1.5px solid var(--line);color:var(--ink);text-decoration:none;font:600 .92rem Figtree,sans-serif;padding:0 14px;border-radius:999px}
 .tabs a[aria-current="page"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
 .wrap{max-width:1100px;margin:0 auto;padding:16px 16px 80px}
+@media print{.top,.tabs,.noprint,#flash{display:none!important}body{background:#fff}.card{box-shadow:none}}
 </style>
 </head>
 <body>
@@ -150,7 +151,7 @@ function live(){
 }
 
 /* ---------- vistas ---------- */
-const TABS = [["existencias","Existencias"],["pergamino","Pergamino"],["trilla","Trilla"],["tuestes","Tuestes"],["empaque","Empaque"],["rastrear","Rastrear lote"]];
+const TABS = [["existencias","Existencias"],["pergamino","Pergamino"],["trilla","Trilla"],["tuestes","Tuestes"],["empaque","Empaque"],["merma","Merma"],["maquila","Maquila"],["rastrear","Rastrear lote"]];
 const route = () => { const h = location.hash.slice(1); return TABS.some(t=>t[0]===h) ? h : "existencias"; };
 let q = "";
 function render(){
@@ -166,7 +167,7 @@ function render(){
     ["empaque","Bolsas", num(bolsas,0), "empacadas este mes"]
   ].map(([h,k,v,s])=>`<a class="st" href="#${h}"><span class="k">${k}</span><b>${v}</b><small>${s}</small></a>`).join("");
   const v = $("#view");
-  ({existencias:vExist, pergamino:()=>vStage("P"), trilla:()=>vStage("V"), tuestes:vTuestes, empaque:()=>vStage("E"), rastrear:vTrace}[r])(v);
+  ({existencias:vExist, pergamino:()=>vStage("P"), trilla:()=>vStage("V"), tuestes:vTuestes, empaque:()=>vStage("E"), merma:vMerma, maquila:vMaquila, rastrear:vTrace}[r])(v);
   if(missing) v.insertAdjacentHTML("afterbegin", `<div class="card" style="border-color:var(--ember);margin-bottom:14px"><b>Falta preparar la base de datos.</b> Corre <code>supabase/almacen.sql</code> en Supabase → SQL Editor para poder registrar lotes. Mientras tanto ves los tuestes, pero no se pueden asignar a lotes.</div>`);
 }
 addEventListener("hashchange", render);
@@ -441,6 +442,88 @@ function vTrace(v){
   if(fc){ $("#fc").textContent = fc; $("#cf").onclick = async ()=>{ try{ await navigator.clipboard.writeText(fc); flash("Ficha copiada."); }catch{ flash("No se pudo copiar."); } }; }
 }
 
+/* ---------- merma: lo que pierde cada tueste, con lo que has pesado ---------- */
+const mermaDe = t => 1 - (+t.tostado_g)/(+t.verde_g);
+const avgA = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
+function vMerma(v){
+  const ts = liveT().filter(t=>+t.tostado_g>0 && +t.verde_g>0 && mermaDe(t) > 0.02 && mermaDe(t) < 0.4);
+  if(!ts.length){ v.innerHTML = `<div class="head"><div><h2>Merma</h2><p>Lo que pierde el café al tostarse, calculado con el peso de salida.</p></div></div><div class="empty">Todavía no hay tandas pesadas. En Tostar, toca una tanda de «Por completar» y anota el peso del tostado.</div>`; return; }
+  const all = ts.map(mermaDe), prom = avgA(all), ult = avgA(ts.slice(0,10).map(mermaDe));
+  const grupo = (key, nombre) => { const m = new Map(); ts.forEach(t=>{ const k = key(t); (m.get(k) || m.set(k,[]).get(k)).push(mermaDe(t)); });
+    return [...m.entries()].sort((a,b)=>b[1].length-a[1].length).map(([k,a])=>`<tr><td data-l="${nombre}">${esc(k)}</td><td data-l="Tandas">${a.length}</td><td data-l="Merma promedio"><b>${pct(avgA(a)*100)}</b></td><td data-l="Rango">${pct(Math.min(...a)*100)} – ${pct(Math.max(...a)*100)}</td></tr>`).join(""); };
+  const tabla = (nombre, filas) => `<div class="card" style="padding:4px 12px"><table class="stack"><thead><tr><th>${nombre}</th><th>Tandas</th><th>Merma promedio</th><th>Rango</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+  v.innerHTML = `<div class="head"><div><h2>Merma</h2><p>Promedio <b>${pct(prom*100)}</b> en ${ts.length} tandas pesadas · últimas 10: <b>${pct(ult*100)}</b>. De 2 kg de verde salen en promedio <b>${num(2000*(1-prom),0)} g</b>.</p></div><button class="btn" id="cp-m">Copiar para Excel</button></div>
+    <div class="cols"><div><h3 class="k" style="margin-bottom:8px">Por nivel de tueste</h3>${tabla("Nivel", grupo(t=>t.nivel||"Sin nivel","Nivel"))}</div>
+    <div><h3 class="k" style="margin-bottom:8px">Por lote de café verde</h3>${tabla("Lote verde", grupo(t=>t.lote_verde ? t.lote_verde + (vName(t.lote_verde) ? " · "+vName(t.lote_verde) : "") : "Sin lote","Lote verde"))}</div></div>
+    <h3 class="k" style="margin:20px 0 8px">Últimas tandas</h3>
+    <div class="card" style="padding:4px 12px"><table class="stack"><thead><tr><th>Tanda</th><th>Fecha</th><th>Nivel</th><th>Verde → tostado</th><th>Merma</th></tr></thead><tbody>${ts.slice(0,25).map(t=>{ const m = mermaDe(t), raro = Math.abs(m-prom) > 0.03;
+      return `<tr><td class="code" data-l="Tanda">#${esc(t.lote)}</td><td data-l="Fecha">${esc(dayLabel(t.fecha))}</td><td data-l="Nivel">${esc(t.nivel||"—")}</td><td data-l="Verde → tostado">${num(t.verde_g,0)} → ${num(t.tostado_g,0)} g</td><td data-l="Merma">${pct(m*100)} ${raro?`<span class="tag warn">${m>prom?"más":"menos"} que tu promedio</span>`:""}</td></tr>`; }).join("")}</tbody></table></div>`;
+  $("#cp-m").onclick = async ()=>{
+    const txt = [["Tanda","Fecha","Nivel","Lote verde","Verde (g)","Tostado (g)","Merma %"], ...ts.map(t=>[t.lote, t.fecha, t.nivel||"", t.lote_verde||"", t.verde_g, t.tostado_g, (mermaDe(t)*100).toFixed(1).replace(".",",")])].map(r=>r.join("\t")).join("\n");
+    try{ await navigator.clipboard.writeText(txt); flash("Tabla copiada: pégala en Excel o Google Sheets."); }catch{ flash("No se pudo copiar."); }
+  };
+}
+
+/* ---------- maquila: lo que se le entrega y se le cobra a cada cliente ---------- */
+let mqCli = "", mqDesde = "", mqHasta = "";
+const TAR_KEY = "alm-tarifas";
+const getTar = c => { try{ return (JSON.parse(localStorage.getItem(TAR_KEY))||{})[c] || {}; }catch{ return {}; } };
+const setTar = (c, t) => { try{ const all = JSON.parse(localStorage.getItem(TAR_KEY))||{}; all[c] = t; localStorage.setItem(TAR_KEY, JSON.stringify(all)); }catch{} };
+function maqDatos(cli){
+  const en = f => (!mqDesde || (f||"") >= mqDesde) && (!mqHasta || (f||"") <= mqHasta);
+  const Ps = D.P.filter(p=>isMaq(p) && (p.cliente||"Sin nombre")===cli), pc = new Set(Ps.map(p=>p.codigo));
+  const Vs = D.V.filter(x=>(x.origen||[]).some(o=>pc.has(o.codigo)));
+  const trillas = Vs.filter(x=>en(x.fecha)).map(x=>{ const tot = sumO(x.origen,"kg") || 1, mio = (x.origen||[]).filter(o=>pc.has(o.codigo)).reduce((a,o)=>a+(+o.kg||0),0);
+    return {x, kgP: mio, exc: (+x.excelso_kg||0)*mio/tot}; });
+  const vc = new Set(Vs.map(x=>x.codigo));
+  const Ts = liveT().filter(t=>vc.has(t.lote_verde) && en(t.fecha));
+  const tc = new Set(Ts.map(t=>t.id));
+  const Es = D.E.filter(e=>en(e.fecha) && (e.tandas||[]).some(o=>tc.has(o.id))).map(e=>{ const tot = sumO(e.tandas,"g") || 1, mio = (e.tandas||[]).filter(o=>tc.has(o.id)).reduce((a,o)=>a+(+o.g||0),0);
+    return {e, unidades: Math.round((+e.unidades||0)*mio/tot)}; });
+  return {Ps, trillas, Ts, Es};
+}
+function maqResumen(cli, d, tar){
+  const kgP = d.trillas.reduce((a,t)=>a+t.kgP,0), exc = d.trillas.reduce((a,t)=>a+t.exc,0);
+  const verde = d.Ts.reduce((a,t)=>a+(+t.verde_g||0),0), pesadas = d.Ts.filter(t=>+t.tostado_g>0), vP = pesadas.reduce((a,t)=>a+t.verde_g,0), tost = pesadas.reduce((a,t)=>a+t.tostado_g,0);
+  const cobro = (+tar.trilla||0)*kgP + (+tar.tueste||0)*verde/1000;
+  return {kgP, exc, verde, vP, tost, cobro, recibido: d.Ps.reduce((a,p)=>a+(+p.kg||0),0)};
+}
+function vMaquila(v){
+  const clientes = [...new Set(D.P.filter(isMaq).map(p=>p.cliente||"Sin nombre"))].sort();
+  if(!clientes.length){ v.innerHTML = `<div class="head"><div><h2>Maquila</h2><p>Lo que procesas para otros: kilos recibidos, trilla, tueste y lo que se les cobra.</p></div></div><div class="empty">Todavía no hay café de maquila. En «Pergamino», crea un lote y elige el tipo «Maquila».</div>`; return; }
+  if(!clientes.includes(mqCli)) mqCli = clientes[0];
+  const d = maqDatos(mqCli), tar = getTar(mqCli), r = maqResumen(mqCli, d, tar);
+  const per = (mqDesde||mqHasta) ? `${mqDesde ? dayLabel(mqDesde) : "el inicio"} – ${mqHasta ? dayLabel(mqHasta) : "hoy"}` : "todo el tiempo";
+  v.innerHTML = `<div class="head noprint"><div><h2>Maquila</h2><p>Lo que procesas para cada cliente y lo que se le cobra.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="mq-cp">Copiar resumen</button><button class="btn primary" id="mq-pr">Imprimir recibo</button></div></div>
+    <div class="card noprint" style="margin-bottom:14px"><div class="cols" style="gap:10px">
+      <div><label for="mq-c">Cliente</label><select id="mq-c">${clientes.map(c=>`<option ${c===mqCli?"selected":""}>${esc(c)}</option>`).join("")}</select></div>
+      <div><label for="mq-d">Desde</label><input id="mq-d" type="date" value="${esc(mqDesde)}"></div>
+      <div><label for="mq-h">Hasta</label><input id="mq-h" type="date" value="${esc(mqHasta)}"></div>
+      <div><label for="mq-tt">Tarifa de trilla ($ por kg de pergamino)</label><input id="mq-tt" type="number" inputmode="decimal" min="0" step="50" value="${esc(tar.trilla ?? "")}"></div>
+      <div><label for="mq-te">Tarifa de tueste ($ por kg de verde tostado)</label><input id="mq-te" type="number" inputmode="decimal" min="0" step="50" value="${esc(tar.tueste ?? "")}"></div></div></div>
+    <div id="mq-rec" class="card"><h2 class="serif" style="font-size:1.5rem">Recibo de maquila · ${esc(mqCli)}</h2><p class="meta">Café del Dormilón · ${esc(per)}</p>
+      <div class="cols" style="margin-top:12px">
+        <div><span class="k">Pergamino recibido</span><p><b>${num(r.recibido,1)} kg</b> ${d.Ps.map(p=>`<br><small class="meta">${esc(p.codigo)} · ${dayLabel(p.fecha)} · ${num(p.kg,1)} kg${p.humedad!=null?" · "+num(p.humedad,1)+" %":""}</small>`).join("")}</p></div>
+        <div><span class="k">Trilla</span><p><b>${num(r.kgP,1)} kg → ${num(r.exc,1)} kg de excelso</b><br><small class="meta">${r.kgP ? "Rendimiento "+pct(r.exc/r.kgP*100)+" · factor "+num(r.kgP/(r.exc||1)*70,1) : "Sin trillas en el periodo"}</small></p></div>
+        <div><span class="k">Tueste</span><p><b>${d.Ts.length} ${d.Ts.length===1?"tanda":"tandas"} · ${num(r.verde/1000,2)} kg de verde</b><br><small class="meta">${r.tost ? num(r.tost/1000,2)+" kg tostados · merma "+pct((1-r.tost/r.vP)*100) : "Falta pesar el tostado"}</small></p></div>
+        <div><span class="k">Empaque</span><p><b>${d.Es.length ? d.Es.map(x=>`${x.unidades} × ${esc(x.e.presentacion)}`).join(" · ") : "—"}</b></p></div></div>
+      ${d.Ts.length ? `<table class="stack" style="margin-top:12px"><thead><tr><th>Tanda</th><th>Fecha</th><th>Lote</th><th>Nivel</th><th>Verde → tostado</th></tr></thead><tbody>${d.Ts.slice().reverse().map(t=>`<tr><td class="code" data-l="Tanda">#${esc(t.lote)}</td><td data-l="Fecha">${esc(dayLabel(t.fecha))}</td><td data-l="Lote">${esc(t.lote_verde)}</td><td data-l="Nivel">${esc(t.nivel||"—")}</td><td data-l="Verde → tostado">${num(t.verde_g,0)} → ${+t.tostado_g>0 ? num(t.tostado_g,0)+" g" : "sin pesar"}</td></tr>`).join("")}</tbody></table>` : ""}
+      <div style="margin-top:14px;border-top:1.5px solid var(--line);padding-top:10px">${(+tar.trilla||+tar.tueste) ? `<p>Trilla: ${num(r.kgP,1)} kg × ${money(+tar.trilla||0)} = <b>${money((+tar.trilla||0)*r.kgP)}</b></p><p>Tueste: ${num(r.verde/1000,2)} kg × ${money(+tar.tueste||0)} = <b>${money((+tar.tueste||0)*r.verde/1000)}</b></p><p style="font-size:1.3rem"><b>Total: ${money(r.cobro)}</b></p>` : `<p class="meta noprint">Pon las tarifas arriba para calcular el cobro.</p>`}</div></div>`;
+  const re = () => render();
+  $("#mq-c").onchange = e=>{ mqCli = e.target.value; re(); };
+  $("#mq-d").onchange = e=>{ mqDesde = e.target.value; re(); };
+  $("#mq-h").onchange = e=>{ mqHasta = e.target.value; re(); };
+  const guardarTar = () => { setTar(mqCli, {trilla: readNum($("#mq-tt").value), tueste: readNum($("#mq-te").value)}); re(); };
+  $("#mq-tt").onchange = guardarTar; $("#mq-te").onchange = guardarTar;
+  $("#mq-pr").onclick = ()=>print();
+  $("#mq-cp").onclick = async ()=>{
+    const L = [`Maquila · ${mqCli} · Café del Dormilón (${per})`, `Pergamino recibido: ${num(r.recibido,1)} kg`, `Trilla: ${num(r.kgP,1)} kg → ${num(r.exc,1)} kg de excelso${r.kgP ? " (rendimiento "+pct(r.exc/r.kgP*100)+")" : ""}`,
+      `Tueste: ${d.Ts.length} tandas · ${num(r.verde/1000,2)} kg de verde${r.tost ? " → "+num(r.tost/1000,2)+" kg tostados (merma "+pct((1-r.tost/r.vP)*100)+")" : ""}`];
+    if(d.Es.length) L.push("Empaque: " + d.Es.map(x=>`${x.unidades} × ${x.e.presentacion}`).join(", "));
+    if(+tar.trilla || +tar.tueste) L.push(`Cobro: trilla ${money((+tar.trilla||0)*r.kgP)} + tueste ${money((+tar.tueste||0)*r.verde/1000)} = ${money(r.cobro)}`);
+    try{ await navigator.clipboard.writeText(L.join("\n")); flash("Resumen copiado."); }catch{ flash("No se pudo copiar."); }
+  };
+}
 requireSession(()=>{ ["P","V","E","T","O"].forEach(load); live(); render(); });
 }
 </script>

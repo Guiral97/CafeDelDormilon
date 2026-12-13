@@ -44,25 +44,23 @@ Todo se escribe en **español de Colombia**: textos de la interfaz, comentarios 
 - **Sin Supabase**: `herramientas/prueba/mock-supabase.js` es un Supabase falso en memoria. Sirve las páginas con un servidor local (`npx serve .` o `python -m http.server`) y reemplaza el script de supabase-js por ese archivo, por ejemplo con una ruta de Playwright. Guarda los datos en `localStorage.mockdb`.
 - **Con la Phidget real**: Chrome o Edge. Hay dos formas: Phidget Network Server con el Web Server activo en `localhost:8989`, o USB directo (WebUSB). Los detalles están en `tostar/LEEME.md`.
 
-## Estado (12 de diciembre de 2026)
+## Cómo se trabaja
 
-Ya hecho, sin commit todavía en `main`:
-- `tostar/`, `almacen/`, `comun/`, `supabase/almacen.sql`, `tostar/LEEME.md`.
-- En `index.html`: la pestaña «Almacén» en la barra de abajo, los botones «Tostar en vivo» y «Lotes» en Café → Tuestes, y textos que ya no dicen solo «de Artisan».
-- Todo se probó con el simulador y el Supabase falso: un tueste completo, guardar la tanda, trilla, empaque y rastreo, sin errores de consola.
+Los cambios se hacen **directo en `main`** (sin ramas ni PR), por decisión del dueño. Se publica solo con GitHub Pages. Antes de subir, prueba con el simulador y el Supabase falso.
+
+## Estado (13 de diciembre de 2026)
+
+Ya publicado en `main`:
+- **Tostar**: lectura por Phidget (USB directo o Network Server), simulador, graficado desde el precalentamiento, carga automática (caída del BT ≥ 12 °C en < 10 s), proyección de secado, 1er crack y descarga (en la gráfica y en la tarjeta «Próximo evento»), área bajo la curva (AUC), alarmas por evento, control flotante de fuego y aire con sliders, guardado automático al descargar con cola sin conexión y panel «Por completar», peso esperado según tu merma, referencia sugerida por lote y «Repetir la anterior».
+- **Almacén**: existencias, pergamino/trilla/tuestes/empaque, rastreo y ficha, **maquila** (`lotes_pergamino.tipo` = `compra` o `maquila` y `.cliente`; la maquila no cuenta en las existencias propias), pestaña **Merma** y pestaña **Maquila** (recibo por cliente con tarifas de trilla y tueste, copiar e imprimir).
+- `supabase/almacen.sql` ya corrido en Supabase, incluidas las columnas de maquila.
 
 Pendiente:
-1. Crear la rama `tostar-almacen`, hacer commit, subir a GitHub y publicar.
-2. Correr `supabase/almacen.sql` en Supabase → SQL Editor.
-3. **Probar con el TMP1101 real**. Hay que confirmar:
+1. **Probar con el TMP1101 real** (nada de Tostar se ha validado con la tostadora):
    - qué canal es BT y cuál es ET;
+   - cerrar el Phidget Control Panel y Artisan antes de conectar por USB (el panel toma el hub);
    - que `setThermocoupleType` y `setDataInterval` funcionan;
-   - que Artisan (en modo Remote, `localhost:5661`) y la app pueden leer al mismo tiempo por el Network Server;
-   - si conviene más WebUSB.
-4. Volver a registrar en Almacén los datos de prueba de la bitácora vieja: P-2612-01, MEDINA, San Luis, 20 kg, 14 % de humedad. La trilla V-2612-01 dio 16 kg de excelso con 12,1 % de humedad.
-5. Ideas siguientes:
-   - QR en la etiqueta que abra una ficha pública del lote;
-   - catación con varias fechas por tanda;
-   - costo real por bolsa;
-   - etapa de fermentación (biorreactor);
-   - unificar la numeración de tandas con la de Artisan (hoy la app usa el último `lote` + 1).
+   - que Artisan (modo Remote, `localhost:5661`) y la app lean a la vez por el Network Server;
+   - ajustar los umbrales de la carga automática y la proyección con tuestes reales.
+2. Registrar en Almacén el lote Don Pablo Honey y corregir P-2612-01 como maquila de Medina (ver SQL en la conversación).
+3. Ideas siguientes: «Qué tostar hoy» a partir de los pedidos, costo real por bolsa, catación por tanda, QR con ficha pública del lote, unificar la numeración de tandas con la de Artisan (hoy la app usa el último `lote` + 1), etapa de fermentación.
