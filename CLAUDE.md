@@ -52,7 +52,7 @@ Los cambios se hacen **directo en `main`** (sin ramas ni PR), por decisión del 
 
 Ya publicado en `main`:
 - **Tostar**: lectura por Phidget (USB directo o Network Server), simulador, graficado desde el precalentamiento, carga automática (caída del BT ≥ 12 °C en < 10 s), proyección de secado, 1er crack y descarga (en la gráfica y en la tarjeta «Próximo evento»), área bajo la curva (AUC), alarmas por evento, control flotante de fuego y aire con sliders, guardado automático al descargar con cola sin conexión y panel «Por completar», peso esperado según tu merma, referencia sugerida por lote y «Repetir la anterior».
-- **Almacén**: existencias, pergamino/trilla/tuestes/empaque, rastreo y ficha, **maquila** (`lotes_pergamino.tipo` = `compra` o `maquila` y `.cliente`; la maquila no cuenta en las existencias propias), pestaña **Merma** y pestaña **Maquila** (recibo por cliente con tarifas de trilla y tueste, copiar e imprimir).
+- **Almacén**: existencias, pergamino/trilla/tuestes/empaque, rastreo y ficha, **maquila** (`lotes_pergamino.tipo` = `compra` o `maquila` y `.cliente`; la maquila no cuenta en las existencias propias), pestaña **Qué tostar hoy** (pedidos por tostar → tandas y lotes verdes, faltantes, bolsas y stickers; abre Tostar con el lote y los gramos puestos), pestaña **Merma** y pestaña **Maquila** (recibo por cliente con tarifas de trilla y tueste, copiar e imprimir).
 - `supabase/almacen.sql` ya corrido en Supabase, incluidas las columnas de maquila.
 
 Pendiente:
@@ -63,4 +63,4 @@ Pendiente:
    - que Artisan (modo Remote, `localhost:5661`) y la app lean a la vez por el Network Server;
    - ajustar los umbrales de la carga automática y la proyección con tuestes reales.
 2. Registrar en Almacén el lote Don Pablo Honey y corregir P-2612-01 como maquila de Medina (ver SQL en la conversación).
-3. Ideas siguientes: «Qué tostar hoy» a partir de los pedidos, costo real por bolsa, catación por tanda, QR con ficha pública del lote, unificar la numeración de tandas con la de Artisan (hoy la app usa el último `lote` + 1), etapa de fermentación.
+3. Ideas siguientes: costo real por bolsa, catación por tanda, QR con ficha pública del lote, unificar la numeración de tandas con la de Artisan (hoy la app usa el último `lote` + 1), etapa de fermentación.

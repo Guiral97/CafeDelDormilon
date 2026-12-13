@@ -47,6 +47,7 @@ body{background:var(--bg)}
   <h1>Tostar</h1>
   <span class="pill" id="pill"><i></i><span id="pill-t">Sin sensores</span></span>
   <button class="btn small" id="b-sens">Sensores</button>
+  <a class="btn small" href="../almacen/#hoy">Qué tostar hoy</a>
   <a class="btn small" href="../almacen/">Almacén</a>
 </div></header>
 
@@ -898,6 +899,15 @@ function readSetup(){
     titulo: $("#s-titulo").value.trim(), ref: ref ? ref.id : null,
     origen: lot ? `${lot.codigo}${lot.txt?" · "+lot.txt:""}` : "", humedad_verde: lot ? lot.humedad : null, densidad_verde: lot ? lot.densidad : null};
 }
+/* «Qué tostar hoy» (Almacén) abre Tostar con el lote y los gramos ya puestos: tostar/?lote=V-…&g=2000 */
+let paramsUsados = false;
+function aplicarParams(){
+  if(paramsUsados) return; paramsUsados = true;
+  const u = new URLSearchParams(location.search), l = u.get("lote"); if(!l) return;
+  if([...$("#s-lote").options].some(o=>o.value===l)){ $("#s-lote").value = l; lotInfo(); refManual = false; }
+  const g = +u.get("g"); if(g > 0) $("#s-verde").value = Math.round(g);
+  flash(`Listo para tostar ${l}${g>0 ? " · " + num(g,0) + " g" : ""}.`, 4000);
+}
 async function selPerg(){   // sin las columnas de maquila todavía: se pide sin ellas
   const r = await sb.from("lotes_pergamino").select("codigo,proveedor,variedad,proceso,tipo,cliente");
   return r.error ? await sb.from("lotes_pergamino").select("codigo,proveedor,variedad,proceso") : r;
@@ -921,7 +931,7 @@ async function loadLots(){
   const av = lots.filter(l=>l.disp > 50 || l.codigo===keep);
   sel.innerHTML = `<option value="">${av.length ? "Elige el lote…" : "No hay café verde en el almacén"}</option>` + av.map(l=>`<option value="${esc(l.codigo)}">${esc(l.codigo)}${l.txt?" · "+esc(l.txt):""} · ${num(l.disp/1000,1)} kg</option>`).join("");
   if(av.some(l=>l.codigo===keep)) sel.value = keep;
-  lotInfo(); sugerirRef(); renderRep();
+  lotInfo(); aplicarParams(); sugerirRef(); renderRep();
 }
 function lotInfo(){
   const l = lots.find(x=>x.codigo===$("#s-lote").value);

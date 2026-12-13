@@ -151,7 +151,7 @@ function live(){
 }
 
 /* ---------- vistas ---------- */
-const TABS = [["existencias","Existencias"],["pergamino","Pergamino"],["trilla","Trilla"],["tuestes","Tuestes"],["empaque","Empaque"],["merma","Merma"],["maquila","Maquila"],["rastrear","Rastrear lote"]];
+const TABS = [["existencias","Existencias"],["hoy","Qué tostar hoy"],["pergamino","Pergamino"],["trilla","Trilla"],["tuestes","Tuestes"],["empaque","Empaque"],["merma","Merma"],["maquila","Maquila"],["rastrear","Rastrear lote"]];
 const route = () => { const h = location.hash.slice(1); return TABS.some(t=>t[0]===h) ? h : "existencias"; };
 let q = "";
 function render(){
@@ -167,7 +167,7 @@ function render(){
     ["empaque","Bolsas", num(bolsas,0), "empacadas este mes"]
   ].map(([h,k,v,s])=>`<a class="st" href="#${h}"><span class="k">${k}</span><b>${v}</b><small>${s}</small></a>`).join("");
   const v = $("#view");
-  ({existencias:vExist, pergamino:()=>vStage("P"), trilla:()=>vStage("V"), tuestes:vTuestes, empaque:()=>vStage("E"), merma:vMerma, maquila:vMaquila, rastrear:vTrace}[r])(v);
+  ({existencias:vExist, hoy:vHoy, pergamino:()=>vStage("P"), trilla:()=>vStage("V"), tuestes:vTuestes, empaque:()=>vStage("E"), merma:vMerma, maquila:vMaquila, rastrear:vTrace}[r])(v);
   if(missing) v.insertAdjacentHTML("afterbegin", `<div class="card" style="border-color:var(--ember);margin-bottom:14px"><b>Falta preparar la base de datos.</b> Corre <code>supabase/almacen.sql</code> en Supabase → SQL Editor para poder registrar lotes. Mientras tanto ves los tuestes, pero no se pueden asignar a lotes.</div>`);
 }
 addEventListener("hashchange", render);
@@ -176,6 +176,7 @@ function vExist(v){
   const vs = D.V.filter(x=>availV(x) > 50), maxV = Math.max(1, ...vs.map(availV));
   const ts = liveT().filter(t=>availT(t) > 30), maxT = Math.max(1, ...ts.map(availT));
   const al = [];
+  const ph = planHoy(); if(ph.pend.length && ph.neto > 0) al.push([`Hoy hay <b>${ph.tandas}</b> ${ph.tandas===1?"tanda":"tandas"} por tostar para ${ph.pend.length} ${ph.pend.length===1?"pedido":"pedidos"}`, `<a class="btn small" href="#hoy">Ver plan</a>`]);
   const sinLote = liveT().filter(t=>!t.lote_verde && (t.fecha||"") >= ymd(new Date(Date.now()-30*864e5)));
   if(sinLote.length && !missing) al.push([`<b>${sinLote.length}</b> ${sinLote.length===1?"tanda reciente no dice":"tandas recientes no dicen"} de qué lote verde salieron`, `<a class="btn small" href="#tuestes">Asignar</a>`]);
   const falta = liveT().filter(t=>t.estado==="nueva" && (t.fecha||"") >= ymd(new Date(Date.now()-14*864e5)));
@@ -523,6 +524,43 @@ function vMaquila(v){
     if(+tar.trilla || +tar.tueste) L.push(`Cobro: trilla ${money((+tar.trilla||0)*r.kgP)} + tueste ${money((+tar.tueste||0)*r.verde/1000)} = ${money(r.cobro)}`);
     try{ await navigator.clipboard.writeText(L.join("\n")); flash("Resumen copiado."); }catch{ flash("No se pudo copiar."); }
   };
+}
+/* ---------- qué tostar hoy: de los pedidos por tostar a las tandas, con el verde que tienes ---------- */
+const gDe = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(gramsOf(i.tam)||0),0);
+function planHoy(){
+  const pend = D.O.filter(o=>o.estado==="nuevo").slice().sort((a,b)=>(a.fecha||"9999").localeCompare(b.fecha||"9999"));
+  const demanda = pend.reduce((a,o)=>a+gDe(o),0);
+  const libre = liveT().filter(t=>!(t.pedidos||[]).length).reduce((a,t)=>a+Math.max(0,availT(t)||0),0);   // tostado sin pedido ni empaque
+  const neto = Math.max(0, demanda - libre);
+  const w = liveT().filter(t=>+t.tostado_g>0 && +t.verde_g>0).slice(0,20);
+  const real = w.length >= 3, merma = real ? 1 - w.reduce((a,t)=>a+ +t.tostado_g,0)/w.reduce((a,t)=>a+ +t.verde_g,0) : 0.16;
+  const batchG = (liveT().find(t=>+t.verde_g>0) || {}).verde_g || 2000;
+  const verdeNec = neto/(1-merma), tandas = neto > 0 ? Math.ceil(verdeNec/batchG) : 0;
+  let rest = verdeNec; const asign = [];
+  D.V.filter(v=>!maqV(v) && availV(v) > 50).sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||"")).forEach(v=>{
+    if(rest <= 50) return; const g = Math.min(availV(v), rest); asign.push({v, g, n: Math.ceil(g/batchG)}); rest -= g; });
+  const faltaG = Math.max(0, rest > 50 ? rest : 0);
+  const kgP = D.P.filter(p=>!isMaq(p)).reduce((a,p)=>a+Math.max(0,availP(p)),0);
+  const fac = avgA(D.V.map(factor).filter(Boolean)) || 87.5;
+  const bolsas = {}; pend.forEach(o=>(o.items||[]).forEach(i=>{ const t = i.tam; if(t) bolsas[t] = (bolsas[t]||0) + (+i.cant||0); }));
+  return {pend, demanda, libre, neto, merma, real, batchG, verdeNec, tandas, asign, faltaG, kgP, excelsoDePerg: kgP*70/fac, bolsas};
+}
+function vHoy(v){
+  const p = planHoy(), maq = D.V.filter(x=>maqV(x) && availV(x) > 50);
+  const nBolsas = Object.values(p.bolsas).reduce((a,b)=>a+b,0);
+  if(!p.pend.length && !maq.length){ v.innerHTML = `<div class="head"><div><h2>Qué tostar hoy</h2><p>De los pedidos por tostar a las tandas, con el café verde que tienes.</p></div></div><div class="empty">No hay pedidos por tostar. Cuando entren pedidos nuevos en la app, aquí sale el plan.</div>`; return; }
+  const hoy = today();
+  v.innerHTML = `<div class="head"><div><h2>Qué tostar hoy</h2>
+    <p>${p.pend.length ? `<b>${p.pend.length}</b> ${p.pend.length===1?"pedido":"pedidos"} por tostar · <b>${kgs(p.demanda,2)}</b> de tostado${p.libre>0?` (ya tienes ${kgs(p.libre,2)} tostado sin destino)`:""} → <b>${p.tandas}</b> ${p.tandas===1?"tanda":"tandas"} de ${kgs(p.batchG,1)}, ≈ ${kgs(p.verdeNec,1)} de verde` : "Todo lo pedido ya está cubierto."}</p>
+    <p class="meta">Merma usada: ${pct(p.merma*100)} ${p.real ? "(tu promedio real)" : "(supuesta: aún no hay 3 tandas pesadas)"}.</p></div>
+    <a class="btn primary" href="../tostar/">Ir a Tostar</a></div>
+  <div class="cols">
+    ${p.neto > 0 ? `<div class="card"><h3>Plan de tandas</h3>${p.asign.length ? `<ul class="al">${p.asign.map(a=>`<li><span><b>${esc(a.v.codigo)}</b> · ${esc(vName(a.v.codigo)||"—")}<br><small class="meta">${a.n} ${a.n===1?"tanda":"tandas"} · ${kgs(a.g,1)} de verde (quedan ${kgs(availV(a.v)-a.g,1)})</small></span><a class="btn small" href="../tostar/?lote=${encodeURIComponent(a.v.codigo)}&g=${Math.min(p.batchG, Math.round(a.g))}">Tostar</a></li>`).join("")}</ul>` : `<p class="meta">No hay café verde propio disponible.</p>`}
+      ${p.faltaG > 0 ? `<p style="margin-top:10px;color:var(--ember)"><b>Faltan ${kgs(p.faltaG,1)} de verde.</b> ${p.kgP > 0 ? `Tienes ${num(p.kgP,1)} kg de pergamino propio sin trillar (≈ ${num(p.excelsoDePerg,1)} kg de verde).` : "No tienes pergamino propio por trillar: hay que comprar."}</p>` : ""}</div>` : ""}
+    <div class="card"><h3>Pedidos por tostar</h3>${p.pend.length ? `<ul class="al">${p.pend.map(o=>{ const d = daysFrom(o.fecha); return `<li><span><b>${esc(o.cliente||"Para la tienda")}</b> ${o.fecha ? `<span class="tag ${o.fecha<hoy?"warn":""}">${o.fecha<hoy?"atrasado · ":"entrega "}${esc(dayLabel(o.fecha))}</span>` : ""}<br><small class="meta">${esc((o.items||[]).map(i=>`${i.cant} × ${i.tam}${i.mol?" · "+i.mol:""}`).join(", "))} · ${kgs(gDe(o),2)}</small></span></li>`; }).join("")}</ul>` : `<p class="meta">Ninguno.</p>`}</div>
+    ${nBolsas ? `<div class="card"><h3>Para empacar</h3><p>${Object.entries(p.bolsas).map(([t,n])=>`<b>${n}</b> × ${esc(t)}`).join(" · ")}</p><p class="meta">${nBolsas} bolsas · ${nBolsas*2} stickers (frente y respaldo).</p></div>` : ""}
+    ${maq.length ? `<div class="card"><h3>Maquila por tostar</h3><ul class="al">${maq.map(x=>`<li><span><b>${esc(dueno(x))}</b> · ${esc(x.codigo)}<br><small class="meta">${kgs(availV(x),1)} de verde sin tostar</small></span><a class="btn small" href="../tostar/?lote=${encodeURIComponent(x.codigo)}&g=${Math.min(p.batchG, Math.round(availV(x)))}">Tostar</a></li>`).join("")}</ul></div>` : ""}
+  </div>`;
 }
 requireSession(()=>{ ["P","V","E","T","O"].forEach(load); live(); render(); });
 }
