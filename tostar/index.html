@@ -134,9 +134,13 @@ body{background:var(--bg)}
         <div class="two">
           <div><label for="pj-tdry">Secado a (°C)</label><input id="pj-tdry" type="number" inputmode="decimal" step="1" min="100" max="190"></div>
           <div><label for="pj-tfc">1er crack a (°C)</label><input id="pj-tfc" type="number" inputmode="decimal" step="1" min="150" max="230"></div>
+          <div><label for="pj-tdrop">Descarga a (°C)</label><input id="pj-tdrop" type="number" inputmode="decimal" step="1" min="180" max="250"></div>
+          <div><label for="pj-dtr">Desarrollo (%)</label><input id="pj-dtr" type="number" inputmode="decimal" step="1" min="0" max="40" placeholder="0 = sin"></div>
         </div>
         <p style="margin:10px 0 0"><b>Secado</b> · <span id="pj-dry">—</span></p>
         <p style="margin:4px 0 0"><b>1er crack</b> · <span id="pj-fcs">—</span></p>
+        <p style="margin:4px 0 0"><b>Descarga</b> · <span id="pj-drop">—</span></p>
+        <p style="margin:4px 0 0" id="pj-dtr-p" hidden><b>Por desarrollo</b> · <span id="pj-dtr-t">—</span></p>
         <p class="small-note" id="pj-sum"></p>
         <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="pj-auto"> Marcar el secado solo al llegar</label>
       </div>
@@ -212,7 +216,7 @@ body{background:var(--bg)}
 {
 /* ================= estado ================= */
 const CFG_KEY = "tostar-config", DRAFT_KEY = "tostar-borrador", REF_KEY = "tostar-ref";
-const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1, auto:true, tDry:150, tFc:196, autoDry:false}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
+const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1, auto:true, tDry:150, tFc:196, tDrop:210, dtr:15, autoDry:false}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
 const saveCfg = () => { try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch{} };
 
 const R = { bt:null, et:null, seenBt:0, seenEt:0 };   // lecturas en vivo
@@ -341,14 +345,20 @@ function tick(){
       calcRor(); detectTP(); checkAlarms(); autoSecado();
     }
   }
-  calcProy(); nTick++; autoCarga();
+  calcProy(); nTick++; autoCarga(); prePush();
   draw(); readouts();
   if(run && now() - (run.savedAt||0) > 5000) saveDraft();
 }
 /* carga automática: el grano frío enfría la sonda de golpe. Se mira un buffer de 90 lecturas (1 por segundo).
    Dispara si en los últimos 10 s el BT cayó ≥ 12 °C desde un pico ≥ 100 °C que venía estable o subiendo
    (así el enfriamiento normal de después de descargar no cuenta) y sigue bajando. */
-let nTick = 0; const bufB = [];
+let nTick = 0; const bufB = [], PRE = [];   // PRE: lo que marca el grano mientras no hay tueste en curso (precalentamiento)
+function prePush(){
+  if(run && !run.done) return;
+  if(R.bt==null || now() - R.seenBt > 3000) return;
+  PRE.push({n:nTick, bt:R.bt, et:R.et}); if(PRE.length > 900) PRE.shift();
+}
+const prePack = nCarga => PRE.filter(p=>p.n < nCarga).slice(-300).map(p=>({t:p.n - nCarga, bt:+p.bt.toFixed(1), et:p.et==null?null:+p.et.toFixed(1)}));
 function autoCarga(){
   if((run && !run.done) || cfg.auto===false) { bufB.length = 0; return; }   // también tras descargar: la siguiente carga se detecta sola
   if(R.bt==null || now() - R.seenBt > 3000){ bufB.length = 0; return; }
@@ -390,14 +400,14 @@ function tauHasta(f, meta){   // segundos desde ahora hasta llegar a `meta` °C,
   const tau = -f.lam*Math.log(1 - r);
   return tau <= 1200 ? tau : null;
 }
-const metas = () => ({dry: +cfg.tDry || 150, fcs: +cfg.tFc || 196});
+const metas = () => ({dry: +cfg.tDry || 150, fcs: +cfg.tFc || 196, drop: +cfg.tDrop || 210});
 let pjMem = {};   // última proyección, para que el tiempo no salte de un segundo a otro
 function calcProy(){
   PROY = null;
   if(!run || run.done || run.ev.tp==null){ pjMem = {}; return; }
   const f = ajusteBT(); if(!f) return;
   const m = metas(), r = {f, tn:f.tn};
-  ["dry","fcs"].forEach(k=>{
+  ["dry","fcs","drop"].forEach(k=>{
     if(run.ev[k]!=null){ delete pjMem[k]; return; }
     let tau = tauHasta(f, m[k]); const prev = pjMem[k];
     if(prev){
@@ -408,6 +418,9 @@ function calcProy(){
     if(tau!=null) pjMem[k] = {abs: f.tn + tau, at: prev && tau!=null && prev.at > f.tn - 25 && tauHasta(f, m[k])==null ? prev.at : f.tn}; else delete pjMem[k];
     r[k] = {meta:m[k], tau, hecho: run.s[run.s.length-1].bt >= m[k]};
   });
+  if(run.ev.fcs!=null && run.ev.drop==null && (+cfg.dtr||0) > 0){   // descarga por tiempo de desarrollo (DTR) deseado
+    const abs = run.ev.fcs / (1 - cfg.dtr/100); r.dtr = {pct:+cfg.dtr, abs, tau: abs - f.tn};
+  }
   PROY = r;
 }
 function autoSecado(){
@@ -424,13 +437,17 @@ function renderProy(){
   const ev = run.ev;
   $("#pj-dry").textContent = ev.dry!=null ? `Marcado ${mmss(ev.dry)}` : PROY ? pjTxt(PROY.dry) : (ev.tp==null ? "Después del retorno" : "Calculando…");
   $("#pj-fcs").textContent = ev.fcs!=null ? `Marcado ${mmss(ev.fcs)}` : PROY ? pjTxt(PROY.fcs) : (ev.tp==null ? "Después del retorno" : "Calculando…");
+  $("#pj-drop").textContent = PROY ? pjTxt(PROY.drop) : (ev.tp==null ? "Después del retorno" : "Calculando…");
+  const dp = PROY && PROY.dtr; $("#pj-dtr-p").hidden = !dp;
+  if(dp) $("#pj-dtr-t").textContent = dp.tau <= 0 ? `Ya pasó el ${num(dp.pct,0)} % de desarrollo` : `${num(dp.pct,0)} % → en ${mmss(Math.round(dp.tau))} · hacia el ${mmss(Math.round(dp.abs))}`;
   if(PROY && PROY.fcs && PROY.fcs.tau!=null && ev.dry!=null && ev.fcs==null){   // desarrollo esperado si el 1er crack llega en ese momento
     const tf = PROY.tn + PROY.fcs.tau; $("#pj-sum").textContent = `Maillard esperado ${mmss(Math.round(tf - ev.dry))}`;
   } else $("#pj-sum").textContent = "";
 }
+$("#pj-tdrop").value = cfg.tDrop; $("#pj-dtr").value = cfg.dtr;
 $("#pj-tdry").value = cfg.tDry; $("#pj-tfc").value = cfg.tFc; $("#pj-auto").checked = !!cfg.autoDry;
-$("#pj-tdry").onchange = $("#pj-tfc").onchange = $("#pj-auto").onchange = ()=>{
-  cfg.tDry = readNum($("#pj-tdry").value) || 150; cfg.tFc = readNum($("#pj-tfc").value) || 196; cfg.autoDry = $("#pj-auto").checked;
+$("#pj-tdry").onchange = $("#pj-tfc").onchange = $("#pj-tdrop").onchange = $("#pj-dtr").onchange = $("#pj-auto").onchange = ()=>{
+  cfg.tDry = readNum($("#pj-tdry").value) || 150; cfg.tFc = readNum($("#pj-tfc").value) || 196; cfg.tDrop = readNum($("#pj-tdrop").value) || 210; cfg.dtr = Math.max(0, readNum($("#pj-dtr").value) || 0); cfg.autoDry = $("#pj-auto").checked;
   saveCfg(); calcProy(); renderProy(); draw();
 };
 function calcRor(){
@@ -469,6 +486,7 @@ function mark(k, auto){
     if(run && run.done && !run.saved && !confirm("La tanda anterior no se ha guardado. ¿Empezar otra y perderla?")) return;
     const gas = run ? run.gas : pre.gas, aire = run ? run.aire : pre.aire;
     run = {t0:now(), s:[], ev:{charge:0}, ctl:[], notes:[], gas, aire, done:false, setup:readSetup(), chargeBt:+R.bt.toFixed(1)};
+    run.pre = prePack(auto ? auto.peak.n : nTick);   // el precalentamiento queda en la curva, a la izquierda de la carga
     if(gas!=null) run.ctl.push({t:0,k:"gas",v:gas});
     if(aire!=null) run.ctl.push({t:0,k:"aire",v:aire});
     if(auto){   // arranca con la curva desde donde empezó la caída
@@ -486,7 +504,7 @@ function mark(k, auto){
     if(!run || run.done || run.ev[k]!=null) return;
     const t = run.s.length ? run.s[run.s.length-1].t : Math.round(tNow());
     run.ev[k] = t;
-    if(k==="drop"){ run.done = true; if(wake){ wake.release().catch(()=>{}); wake = null; } guardarAlDescargar(); }
+    if(k==="drop"){ run.done = true; run.dropN = nTick; PRE.length = 0; if(wake){ wake.release().catch(()=>{}); wake = null; } guardarAlDescargar(); }
   }
   saveDraft(); renderEvs(); draw(); readouts();
 }
@@ -511,7 +529,7 @@ function renderEvs(){
   }).join("");
   $("#b-undo").disabled = !run || !["dry","fcs","fce","scs","drop"].some(k=>run.ev[k]!=null);
   $("#b-reset").hidden = !run;
-  $("#cv-hint").hidden = !!run;
+  $("#cv-hint").hidden = !!run || PRE.length > 5;   // draw() lo vuelve a calcular cada segundo
   const roasting = !!run && !run.done;
   $("#setup").hidden = roasting;
   $("#run-sum").hidden = !run;
@@ -602,6 +620,12 @@ function interp(c, t){
 const cv = $("#cv");
 function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 function draw(){
+  $("#cv-hint").hidden = !!run || PRE.length > 5;
+  // pasado un rato de haber descargado y guardado, la gráfica pasa a mostrar el precalentamiento de la siguiente tanda
+  const real = run;
+  if(real && real.done && real.saved && nTick - (real.dropN||0) > 120){ run = null; try{ draw0(); } finally{ run = real; } } else draw0();
+}
+function draw0(){
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   if(!W || !H) return;
   if(cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); }
@@ -610,11 +634,15 @@ function draw(){
   const L = 40, Rr = 36, T = 18, B = 26, iw = W-L-Rr, ih = H-T-B;
   const s = run ? run.s : [], rc = ref && ref.curva;
   const lastT = s.length ? s[s.length-1].t : 0;
-  const tFin = PROY && PROY.fcs && PROY.fcs.tau!=null ? PROY.tn + PROY.fcs.tau + 45 : 0;
+  const tFin = PROY ? Math.max(0, ...["fcs","drop"].map(k=>PROY[k] && PROY[k].tau!=null ? PROY.tn + PROY[k].tau + 45 : 0), PROY.dtr ? PROY.dtr.abs + 45 : 0) : 0;
   let end = Math.max(12*60, lastT + 90, tFin, rc && rc.ev && rc.ev.drop ? rc.ev.drop + 60 : 0);
   end = Math.ceil(end/60)*60;
+  const live = !run;   // sin tueste: solo el precalentamiento, hasta «ahora»
+  const pre = live ? PRE.map(p=>({t:p.n - nTick, bt:p.bt, et:p.et})) : (run.pre || []);
+  let t0v = pre.length ? Math.max(live ? -600 : -300, pre[0].t) : 0;
+  if(live){ t0v = Math.min(t0v, -120); end = 30; }
   const lo = 0, hi = 280, rhi = 30;
-  const x = t => L + t/end*iw, y = v => T + ih - (v-lo)/(hi-lo)*ih, yr = v => T + ih - Math.max(0, Math.min(rhi, v))/rhi*ih;
+  const x = t => L + (t - t0v)/(end - t0v)*iw, y = v => T + ih - (v-lo)/(hi-lo)*ih, yr = v => T + ih - Math.max(0, Math.min(rhi, v))/rhi*ih;
   g.font = "600 11px Figtree, sans-serif"; g.lineWidth = 1;
   // rejilla
   for(let v = 50; v <= hi; v += 50){ g.strokeStyle = C.line; g.setLineDash(v===50?[]:[2,4]); g.beginPath(); g.moveTo(L, y(v)); g.lineTo(W-Rr, y(v)); g.stroke();
@@ -622,7 +650,7 @@ function draw(){
   g.setLineDash([]);
   g.textAlign = "left"; [0,10,20,30].forEach(v=>g.fillText(v, W-Rr+6, yr(v)+4));
   g.textAlign = "center"; const st = end > 1200 ? 3 : end > 720 ? 2 : 1;
-  for(let m = 0; m*60 <= end; m += st) g.fillText(m + (m?"":" min"), x(m*60), H-8);
+  for(let m = Math.ceil(t0v/60/st)*st; m*60 <= end; m += st) g.fillText(m===0 ? "0 min" : String(m), x(m*60), H-8);
   // franja de fuego y aire (abajo, 0–100 %)
   const band = v => T + ih - v/100*ih*0.22;
   if(run){
@@ -642,6 +670,17 @@ function draw(){
     const e = rc.ev || {}; g.strokeStyle = C.muted; g.globalAlpha = .35; g.setLineDash([2,4]);
     ["fcs","drop"].forEach(k=>{ if(e[k]!=null){ g.beginPath(); g.moveTo(x(e[k]), T); g.lineTo(x(e[k]), T+ih); g.stroke(); } });
     g.setLineDash([]); g.globalAlpha = 1;
+  }
+  // antes de la carga: lo que marcó el grano y el aire mientras se calentaba la tostadora
+  if(pre.length){
+    g.lineWidth = 2; g.globalAlpha = .8;
+    [["bt", C.bt], ["et", C.et]].forEach(([k, col])=>{ g.strokeStyle = col; g.beginPath(); let pen = false;
+      pre.forEach(p=>{ const v = p[k]; if(v==null){ pen = false; return; } if(pen) g.lineTo(x(p.t), y(v)); else { g.moveTo(x(p.t), y(v)); pen = true; } }); g.stroke(); });
+    g.globalAlpha = 1;
+    if(live){ const lp0 = pre[pre.length-1]; g.fillStyle = C.bt; g.beginPath(); g.arc(x(lp0.t), y(lp0.bt), 4.5, 0, 7); g.fill();
+      g.fillStyle = C.muted; g.textAlign = "right"; g.fillText("ahora", W-Rr, T-4); }
+    else if(t0v < 0){ const xx = x(0); g.strokeStyle = C.muted; g.setLineDash([3,3]); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, T+ih); g.stroke(); g.setLineDash([]);
+      g.fillStyle = C.ink; g.textAlign = "center"; g.fillText(`Carga · ${Math.round(run.chargeBt)}°`, Math.min(Math.max(xx, L+40), W-Rr-40), T-4+12); }
   }
   if(!s.length) return;
   // eventos
@@ -666,15 +705,18 @@ function draw(){
   // proyección: temperaturas meta y curva punteada hasta el 1er crack
   if(PROY && !run.done){
     const m = metas(), f = PROY.f;
-    [["dry","Secado"],["fcs","1er crack"]].forEach(([k,lab])=>{
+    [["dry","Secado"],["fcs","1er crack"],["drop","Descarga"]].forEach(([k,lab])=>{
       const p = PROY[k]; if(!p) return;
       g.strokeStyle = C.muted; g.globalAlpha = .35; g.setLineDash([2,5]); g.beginPath(); g.moveTo(L, y(m[k])); g.lineTo(W-Rr, y(m[k])); g.stroke(); g.globalAlpha = 1; g.setLineDash([]);
       g.fillStyle = C.muted; g.textAlign = "left"; g.fillText(`${lab} ${num(m[k],0)}°`, L+4, y(m[k])-4);
       if(p.tau!=null && !p.hecho){ const xx = x(PROY.tn + p.tau);
         g.strokeStyle = C.bt; g.globalAlpha = .55; g.setLineDash([2,4]); g.beginPath(); g.moveTo(xx, y(m[k])); g.lineTo(xx, T+ih); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
-        g.fillStyle = C.ink; g.textAlign = "center"; g.fillText(`${lab} ≈ ${mmss(Math.round(PROY.tn + p.tau))}`, Math.min(Math.max(xx, L+40), W-Rr-40), T+ih-6-(k==="fcs"?13:0)); }
+        g.fillStyle = C.ink; g.textAlign = "center"; g.fillText(`${lab} ≈ ${mmss(Math.round(PROY.tn + p.tau))}`, Math.min(Math.max(xx, L+40), W-Rr-40), T+ih-6-13*["dry","fcs","drop"].indexOf(k)); }
     });
-    const horizonte = Math.min(300, Math.max(...["dry","fcs"].map(k=>PROY[k] && PROY[k].tau!=null ? PROY[k].tau + 10 : 0), 60));
+    if(PROY.dtr && PROY.dtr.tau > 0){ const xx = x(PROY.dtr.abs);
+      g.strokeStyle = C.muted; g.globalAlpha = .6; g.setLineDash([2,4]); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, T+ih); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+      g.fillStyle = C.ink; g.textAlign = "center"; g.fillText(`${num(PROY.dtr.pct,0)} % desarrollo ≈ ${mmss(Math.round(PROY.dtr.abs))}`, Math.min(Math.max(xx, L+60), W-Rr-60), T+ih-6-39); }
+    const horizonte = Math.min(300, Math.max(...["dry","fcs","drop"].map(k=>PROY[k] && PROY[k].tau!=null ? PROY[k].tau + 10 : 0), 60));
     g.strokeStyle = C.bt; g.lineWidth = 2; g.globalAlpha = .75; g.setLineDash([3,4]); g.beginPath();
     for(let tau = 0; tau <= horizonte; tau += 3){ const v = bt_en(f, tau); const px = x(PROY.tn + tau); tau===0 ? g.moveTo(px, y(v)) : g.lineTo(px, y(v)); }
     g.stroke(); g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 1;
