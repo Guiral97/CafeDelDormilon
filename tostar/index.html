@@ -338,7 +338,7 @@ function tick(){
    (así el enfriamiento normal de después de descargar no cuenta) y sigue bajando. */
 let nTick = 0; const bufB = [];
 function autoCarga(){
-  if(run || cfg.auto===false) { bufB.length = 0; return; }
+  if((run && !run.done) || cfg.auto===false) { bufB.length = 0; return; }   // también tras descargar: la siguiente carga se detecta sola
   if(R.bt==null || now() - R.seenBt > 3000){ bufB.length = 0; return; }
   bufB.push({n:nTick, bt:R.bt, et:R.et}); if(bufB.length > 90) bufB.shift();
   const L = bufB.length; if(L < 30) return;
