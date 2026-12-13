@@ -107,6 +107,20 @@ body{background:var(--bg)}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .msg{padding:12px 14px;border-radius:12px;background:var(--card);border:1.5px solid var(--accent);margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .msg span{flex:1 1 240px;font-weight:600}
+/* control flotante de fuego y aire: queda encima de todo, sin mover ni tapar los botones de eventos */
+#ctlf{position:fixed;left:16px;bottom:16px;z-index:40;width:min(300px,calc(100vw - 32px));background:var(--card);border:1.5px solid var(--line);border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.35);touch-action:none}
+#ctlf .hd{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;cursor:grab;user-select:none;font:800 .75rem Figtree,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+#ctlf .hd:active{cursor:grabbing}
+#ctlf .hd b{flex:1;font:inherit}
+#ctlf .hd button{border:0;background:var(--field);color:var(--ink);border-radius:10px;min-width:36px;min-height:32px;font:800 1rem Figtree,sans-serif;cursor:pointer}
+#ctlf .bd{padding:0 14px 12px}
+#ctlf .sl{display:grid;grid-template-columns:54px 1fr 46px;align-items:center;gap:8px;margin-top:6px}
+#ctlf .sl label{font-weight:800;margin:0}
+#ctlf .sl output{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+#ctlf input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--accent)}
+#ctlf .sl.air input[type=range]{accent-color:var(--blue)}
+#ctlf.min .bd{display:none}
+#ctlf .hd .vals{font-weight:700;letter-spacing:0;text-transform:none;color:var(--ink)}
 </style>
     <aside class="ctrl">
       <div class="box" id="setup">
@@ -174,16 +188,21 @@ body{background:var(--bg)}
       </div>
 
       <div class="box">
-        <h2>Fuego <span class="meta" id="gas-v" style="text-transform:none;letter-spacing:0"></span></h2>
-        <div class="lvl" id="lv-gas"></div>
-        <h2 style="margin-top:12px">Aire <span class="meta" id="aire-v" style="text-transform:none;letter-spacing:0"></span></h2>
-        <div class="lvl air" id="lv-aire"></div>
+        <h2>Notas en la curva</h2>
         <form class="row" id="f-nota"><input id="nota" placeholder="Anotar algo en la curva" autocomplete="off" aria-label="Nota"><button class="btn small">Anotar</button></form>
       </div>
     </aside>
   </div>
 </div>
 
+<div id="ctlf" role="group" aria-label="Control de fuego y aire">
+  <div class="hd" id="ctlf-hd"><b>Fuego y aire</b><span class="vals" id="ctlf-vals"></span><button type="button" id="ctlf-min" aria-label="Plegar o desplegar" title="Plegar / desplegar">–</button></div>
+  <div class="bd">
+    <div class="sl"><label for="sl-gas">Fuego</label><input type="range" id="sl-gas" min="0" max="100" step="5" value="60"><output id="sl-gas-o">—</output></div>
+    <div class="sl air"><label for="sl-aire">Aire</label><input type="range" id="sl-aire" min="0" max="100" step="5" value="40"><output id="sl-aire-o">—</output></div>
+    <p class="small-note">Arrastra el título para moverlo. ↑ / ↓ suben o bajan el fuego.</p>
+  </div>
+</div>
 <dialog id="d-sens">
   <form id="f-sens" style="padding:18px">
     <h2 class="serif" style="font-size:1.6rem">Sensores</h2>
@@ -644,15 +663,37 @@ function setCtl(k, v){
   renderLv(); draw();
 }
 const pre = {gas:null, aire:null};
+/* fuego y aire: control flotante con sliders (se mueve, se pliega y no tapa los botones de eventos) */
+const SL = [["gas", $("#sl-gas"), $("#sl-gas-o")], ["aire", $("#sl-aire"), $("#sl-aire-o")]];
+const curCtl = k => run ? run[k] : pre[k];
 function renderLv(){
-  const g = run ? run.gas : pre.gas, a = run ? run.aire : pre.aire;
-  $("#lv-gas").innerHTML = GAS.map(v=>`<button type="button" data-v="${v}" aria-pressed="${g===v}">${v}</button>`).join("");
-  $("#lv-aire").innerHTML = AIRE.map(v=>`<button type="button" data-v="${v}" aria-pressed="${a===v}">${v}</button>`).join("");
-  $("#gas-v").textContent = g==null ? "· sin anotar" : `· ${g} %`;
-  $("#aire-v").textContent = a==null ? "· sin anotar" : `· ${a} %`;
+  SL.forEach(([k, sl, o])=>{ const v = curCtl(k);
+    if(!sl.dataset.drag && v!=null) sl.value = v;
+    o.textContent = v==null ? "—" : v + " %"; });
+  $("#ctlf-vals").textContent = `Fuego ${curCtl("gas")==null?"—":curCtl("gas")+" %"} · Aire ${curCtl("aire")==null?"—":curCtl("aire")+" %"}`;
 }
-$("#lv-gas").onclick = e => { const b = e.target.closest("button"); if(b) setCtl("gas", +b.dataset.v); };
-$("#lv-aire").onclick = e => { const b = e.target.closest("button"); if(b) setCtl("aire", +b.dataset.v); };
+SL.forEach(([k, sl, o])=>{
+  let tm = null; const commit = ()=>{ clearTimeout(tm); const v = +sl.value; if(curCtl(k) !== v) setCtl(k, v); delete sl.dataset.drag; };
+  sl.oninput = ()=>{ o.textContent = sl.value + " %"; sl.dataset.drag = "1"; clearTimeout(tm); tm = setTimeout(commit, 600); };   // se anota al soltar o al quedarse quieto
+  sl.onchange = commit;
+});
+(function(){
+  const box = $("#ctlf"), KEY = "tostar-ctlf"; let st = {}; try{ st = JSON.parse(localStorage.getItem(KEY)) || {}; }catch{}
+  const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch{} };
+  const clamp = () => { if(st.x==null) return; const r = box.getBoundingClientRect();
+    st.x = Math.max(0, Math.min(innerWidth - r.width, st.x)); st.y = Math.max(0, Math.min(innerHeight - 44, st.y));
+    box.style.left = st.x + "px"; box.style.top = st.y + "px"; box.style.bottom = "auto"; };
+  if(st.min) box.classList.add("min");
+  clamp(); addEventListener("resize", clamp);
+  $("#ctlf-min").onclick = ()=>{ box.classList.toggle("min"); st.min = box.classList.contains("min"); save(); clamp(); };
+  $("#ctlf-hd").onpointerdown = e=>{
+    if(e.target.closest("button")) return;
+    const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    const mv = ev=>{ st.x = ev.clientX - dx; st.y = ev.clientY - dy; clamp(); };
+    const up = ()=>{ removeEventListener("pointermove", mv); removeEventListener("pointerup", up); save(); };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up); e.preventDefault();
+  };
+})();
 $("#f-nota").onsubmit = e => {
   e.preventDefault(); const v = $("#nota").value.trim(); if(!v) return;
   if(!run || run.done){ flash("Las notas se anotan durante el tueste."); return; }
@@ -664,7 +705,7 @@ addEventListener("keydown", e=>{
   if(e.code==="Space"){ e.preventDefault(); const k = nextEv(); if(k) mark(k); return; }
   const ev = EVS.find(x=>x.key===e.key.toUpperCase()); if(ev){ e.preventDefault(); mark(ev.k); return; }
   if(e.key==="ArrowUp"||e.key==="ArrowDown"){ e.preventDefault();
-    const cur = (run?run.gas:pre.gas) ?? 60, i = GAS.indexOf(cur), n = GAS[Math.max(0, Math.min(GAS.length-1, (i<0?3:i) + (e.key==="ArrowUp"?1:-1)))];
+    const cur = (run?run.gas:pre.gas) ?? 60, n = Math.max(0, Math.min(100, cur + (e.key==="ArrowUp" ? 5 : -5)));
     setCtl("gas", n); }
 });
 addEventListener("beforeunload", e=>{ if(run && !run.saved && run.s.length > 5){ saveDraft(); e.preventDefault(); e.returnValue = ""; } });
