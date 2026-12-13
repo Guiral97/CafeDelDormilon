@@ -129,6 +129,11 @@ body{background:var(--bg)}
         <div class="row"><button class="btn small ghost" id="b-undo" disabled>Deshacer último</button><button class="btn small ghost" id="b-reset" hidden>Cancelar tueste</button></div>
       </div>
 
+      <div class="box" id="pend" hidden>
+        <h2>Por completar <span class="meta" style="text-transform:none;letter-spacing:0">· pesa cuando se enfríe</span></h2>
+        <div id="pend-l"></div>
+      </div>
+
       <div class="box">
         <h2>Fuego <span class="meta" id="gas-v" style="text-transform:none;letter-spacing:0"></span></h2>
         <div class="lvl" id="lv-gas"></div>
@@ -173,7 +178,7 @@ body{background:var(--bg)}
 
 <dialog id="d-save">
   <form id="f-save" style="padding:18px">
-    <h2 class="serif" style="font-size:1.6rem">Guardar tanda</h2>
+    <h2 class="serif" style="font-size:1.6rem" id="sv-h">Completar tanda</h2>
     <p class="meta" id="sv-info"></p>
     <div class="two">
       <div><label for="sv-tost">Tostado que salió (g)</label><input id="sv-tost" type="number" inputmode="numeric" min="0" step="1"></div>
@@ -184,9 +189,9 @@ body{background:var(--bg)}
     <p class="small-note" id="sv-merma"></p>
     <label for="sv-notas">Notas</label>
     <textarea id="sv-notas" placeholder="Cómo salió, color, olor…"></textarea>
-    <p class="small-note">Si todavía no lo pesas, guárdala igual: queda como «Falta pesar» en la app y la completas allá.</p>
+    <p class="small-note">Si todavía no lo pesas, ciérralo: la tanda sigue en «Por completar» y la terminas cuando se enfríe.</p>
     <p class="small-note" id="sv-err" style="color:var(--ember)"></p>
-    <div class="row"><button class="btn primary" id="sv-go" type="submit">Guardar tanda</button><button class="btn ghost" type="button" id="sv-discard">Descartar</button><button class="btn ghost" type="button" id="sv-later">Seguir viendo</button></div>
+    <div class="row"><button class="btn primary" id="sv-go" type="submit">Guardar datos</button><button class="btn ghost" type="button" id="sv-later">Cerrar</button></div>
   </form>
 </dialog>
 
@@ -397,12 +402,12 @@ function mark(k, auto){
     if(!run || run.done || run.ev[k]!=null) return;
     const t = run.s.length ? run.s[run.s.length-1].t : Math.round(tNow());
     run.ev[k] = t;
-    if(k==="drop"){ run.done = true; if(wake){ wake.release().catch(()=>{}); wake = null; } openSave(); }
+    if(k==="drop"){ run.done = true; if(wake){ wake.release().catch(()=>{}); wake = null; } guardarAlDescargar(); }
   }
   saveDraft(); renderEvs(); draw(); readouts();
 }
 function undo(){
-  if(!run) return;
+  if(!run || run.saved) return;
   const order = ["drop","scs","fce","fcs","dry"].filter(k=>run.ev[k]!=null);
   if(order.length){ const k = order[0]; delete run.ev[k]; if(k==="drop"){ run.done = false; $("#d-save").close(); } }
   saveDraft(); renderEvs(); draw();
@@ -579,7 +584,7 @@ new ResizeObserver(()=>draw()).observe(cv);
 
 /* ================= borrador (por si se recarga la página) ================= */
 function saveDraft(){
-  if(!run) return; run.savedAt = now();
+  if(!run || run.saved) return; run.savedAt = now();
   try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(run)); }catch{}
 }
 function clearDraft(){ try{ localStorage.removeItem(DRAFT_KEY); }catch{} }
@@ -592,7 +597,7 @@ function offerDraft(){
   $("#dr-ok").onclick = ()=>{ run = d; box.hidden = true;
     if(!run.done && (now()-run.t0)/1000 > run.s[run.s.length-1].t + 120){ run.done = true; run.ev.drop = run.ev.drop ?? run.s[run.s.length-1].t; }
     $("#setup").querySelectorAll("input,select").forEach(e=>e.disabled = true);
-    renderEvs(); renderLv(); draw(); readouts(); if(run.done) openSave(); };
+    renderEvs(); renderLv(); draw(); readouts(); if(run.done) guardarAlDescargar(); };
   $("#dr-no").onclick = ()=>{ clearDraft(); box.hidden = true; };
 }
 
@@ -650,57 +655,108 @@ async function pickRef(){
 }
 $("#s-ref").onchange = pickRef;
 
-/* ================= guardar la tanda ================= */
-function openSave(){
-  const st = run.setup;
-  $("#sv-info").textContent = `${mmss(run.ev.drop)} de tueste · ${num(st.verde_g,0)} g de verde${st.lote_verde?" · "+st.lote_verde:""}` +
-    (run.ev.fcs!=null ? ` · desarrollo ${pct((run.ev.drop-run.ev.fcs)/run.ev.drop*100)}` : "");
-  $("#sv-err").textContent = ""; merma();
-  $("#d-save").showModal();
-}
-function merma(){
-  const o = readNum($("#sv-tost").value), v = run && run.setup.verde_g;
-  $("#sv-merma").textContent = o && v ? `Merma ${pct((1-o/v)*100)}` : "";
-}
-$("#sv-tost").oninput = merma;
-$("#sv-later").onclick = ()=>$("#d-save").close();
-$("#sv-discard").onclick = ()=>{ if(confirm("¿Descartar esta tanda? No se guarda nada.")){ $("#d-save").close(); run.saved = true; resetRun(); } };
+/* ================= guardar la tanda al descargar, completar los datos después ================= */
+/* Al descargar, la tanda se guarda sola (sin pesar) y ya puedes cargar la siguiente. Cuando el café se enfríe,
+   en «Por completar» anotas el peso, el nivel y lo demás. Si no hay conexión, queda en este equipo y se envía sola. */
+const COLA_KEY = "tostar-cola";
+const getCola = () => { try{ return JSON.parse(localStorage.getItem(COLA_KEY)) || []; }catch{ return []; } };
+const setCola = c => { try{ localStorage.setItem(COLA_KEY, JSON.stringify(c)); }catch{} };
+const colErr = e => e && /column|schema cache|42703|PGRST204/i.test(e.message||"");
+let completing = null, flushing = false;
 function curveOut(){
   const s = run.s.filter(p=>p.t <= run.ev.drop), keep = s.filter((p,i)=>i%2===0 || i===s.length-1);
   const ev = {}; ["tp","dry","fcs","fce","scs","drop"].forEach(k=>{ if(run.ev[k]!=null) ev[k] = Math.round(run.ev[k]); });
   return {u:"C", t:keep.map(p=>p.t), bt:keep.map(p=>p.bt), et:keep.map(p=>p.et), ev};
 }
+function armarTanda(){
+  const st = run.setup;
+  return {
+    base: {id: uuid(), archivo:"", tostado_en:new Date(run.t0).toISOString(), fecha:ymd(new Date(run.t0)),
+      titulo: st.titulo || "Tostado en la app", verde_g: st.verde_g, tostado_g: null, duracion_s: run.ev.drop, origen: st.origen,
+      notas: "", pedidos:[], estado: "nueva", curva: curveOut(), ultimo_cambio_por: me},
+    calidad: {humedad_verde: st.humedad_verde ?? null, densidad_verde: st.densidad_verde ?? null},
+    extra: {lote_verde: st.lote_verde, fuente:"app", nivel: null,
+      controles: [...run.ctl, ...run.notes.map(n=>({t:n.t, k:"nota", v:n.v}))], perfil_ref: st.ref}
+  };
+}
+async function enviar(p){
+  const {data: last, error: e0} = await sb.from("tostiones").select("lote").order("lote",{ascending:false,nullsFirst:false}).limit(1);
+  if(e0) throw e0;
+  const lote = ((last && last[0] && last[0].lote) || 0) + 1, base = {...p.base, lote};
+  let {error} = await sb.from("tostiones").upsert({...base, ...p.calidad, ...p.extra});
+  let aviso = "";
+  if(colErr(error)){
+    ({error} = await sb.from("tostiones").upsert({...base, ...p.calidad}));
+    if(colErr(error)) ({error} = await sb.from("tostiones").upsert(base));
+    aviso = " Falta correr supabase/almacen.sql: se guardó sin lote verde, fuego ni aire.";
+  }
+  if(error) throw error;
+  return {lote, aviso};
+}
+async function guardarAlDescargar(){
+  const p = armarTanda();
+  try{
+    const r = await enviar(p);
+    flash(`Tanda #${r.lote} guardada. Pésala cuando se enfríe y complétala en «Por completar».${r.aviso}`, r.aviso ? 9000 : 6000);
+  }catch(err){
+    setCola([...getCola(), p]);
+    flash("Sin conexión con Supabase: la tanda quedó guardada en este equipo y se envía sola cuando vuelva.", 9000);
+  }
+  run.saved = true; clearDraft();
+  $("#setup").querySelectorAll("input,select").forEach(x=>x.disabled = false);   // ya puedes preparar la siguiente
+  renderEvs(); readouts(); loadLots(); loadPend();
+}
+async function flushCola(){
+  if(flushing) return; flushing = true;
+  try{ let c = getCola(); while(c.length){ try{ await enviar(c[0]); c.shift(); setCola(c); }catch{ break; } } }
+  finally{ flushing = false; loadPend(); }
+}
+setInterval(()=>{ if(getCola().length) flushCola(); }, 30000);
+
+/* tandas de la app sin pesar */
+let pend = [];
+async function loadPend(){
+  const {data, error} = await sb.from("tostiones").select("id,lote,titulo,fecha,tostado_en,verde_g,duracion_s,lote_verde,notas")
+    .eq("fuente","app").eq("estado","nueva").order("tostado_en",{ascending:false}).limit(12);
+  pend = error ? [] : data || [];
+  const cola = getCola(), box = $("#pend");
+  box.hidden = !pend.length && !cola.length;
+  $("#pend-l").innerHTML = pend.map(t=>`<button type="button" class="btn small" data-id="${esc(t.id)}" style="width:100%;justify-content:space-between;margin-top:6px">
+      <span>#${esc(t.lote)} · ${esc(t.titulo)}</span><span class="meta">${esc(new Date(t.tostado_en).toLocaleTimeString("es-CO",{hour:"numeric",minute:"2-digit"}))} · ${num(t.verde_g,0)} g</span></button>`).join("")
+    + (cola.length ? `<p class="small-note" style="color:var(--ember)">${cola.length} sin enviar (se reintenta sola).</p>` : "");
+}
+$("#pend-l").onclick = e=>{ const b = e.target.closest("[data-id]"); if(b) openCompletar(pend.find(t=>t.id===b.dataset.id)); };
+function openCompletar(t){
+  if(!t) return;
+  completing = t; $("#f-save").reset();
+  $("#sv-h").textContent = `Completar tanda #${t.lote}`;
+  $("#sv-info").textContent = `${t.titulo} · ${dayLabel(t.fecha)} · ${t.duracion_s?mmss(t.duracion_s)+" de tueste · ":""}${num(t.verde_g,0)} g de verde${t.lote_verde?" · "+t.lote_verde:""}`;
+  $("#sv-notas").value = t.notas || "";
+  $("#sv-later").textContent = "Cerrar"; $("#sv-go").textContent = "Guardar datos";
+  $("#sv-err").textContent = ""; merma(); $("#d-save").showModal();
+}
+function merma(){
+  const o = readNum($("#sv-tost").value), v = completing && completing.verde_g;
+  $("#sv-merma").textContent = o && v ? `Merma ${pct((1-o/v)*100)}` : "";
+}
+$("#sv-tost").oninput = merma;
+$("#sv-later").onclick = ()=>$("#d-save").close();
 $("#f-save").onsubmit = async e=>{
   e.preventDefault();
+  if(!completing) return;
   const b = $("#sv-go"); b.disabled = true; $("#sv-err").textContent = "";
   try{
-    const st = run.setup, out = Math.round(readNum($("#sv-tost").value) || 0) || null;
-    const {data: last} = await sb.from("tostiones").select("lote").order("lote",{ascending:false,nullsFirst:false}).limit(1);
-    const lote = ((last && last[0] && last[0].lote) || 0) + 1;
-    const base = {id: uuid(), archivo:"", tostado_en:new Date(run.t0).toISOString(), fecha:ymd(new Date(run.t0)), lote,
-      titulo: st.titulo || "Tostado en la app", verde_g: st.verde_g, tostado_g: out, duracion_s: run.ev.drop, origen: st.origen,
-      notas: $("#sv-notas").value.trim(), pedidos:[], estado: out ? "completa" : "nueva", curva: curveOut(), ultimo_cambio_por: me};
-    const calidad = {humedad_verde: st.humedad_verde ?? null, densidad_verde: st.densidad_verde ?? null,
-      humedad_tostado: readNum($("#sv-hum").value), densidad_tostado: readNum($("#sv-den").value)};
-    const extra = {lote_verde: st.lote_verde, fuente:"app", nivel: $("#sv-nivel").value || null,
-      controles: [...run.ctl, ...run.notes.map(n=>({t:n.t, k:"nota", v:n.v}))], perfil_ref: st.ref};
-    let {error} = await sb.from("tostiones").insert({...base, ...calidad, ...extra});
-    let aviso = "";
-    if(error && /column|schema cache|42703|PGRST204/i.test(error.message)){
-      ({error} = await sb.from("tostiones").insert({...base, ...calidad}));
-      if(error && /column|schema cache|42703|PGRST204/i.test(error.message)) ({error} = await sb.from("tostiones").insert(base));
-      aviso = " Falta correr supabase/almacen.sql: se guardó sin lote verde, fuego ni aire.";
-    }
+    const out = Math.round(readNum($("#sv-tost").value) || 0) || null;
+    const base = {tostado_g: out, estado: out ? "completa" : "nueva", notas: $("#sv-notas").value.trim(), ultimo_cambio_por: me};
+    const extra = {nivel: $("#sv-nivel").value || null, humedad_tostado: readNum($("#sv-hum").value), densidad_tostado: readNum($("#sv-den").value)};
+    let {error} = await sb.from("tostiones").update({...base, ...extra}).eq("id", completing.id);
+    if(colErr(error)) ({error} = await sb.from("tostiones").update(base).eq("id", completing.id));
     if(error) throw error;
-    run.saved = true; clearDraft();
     $("#d-save").close();
-    flash(`Tanda #${lote} guardada.${aviso}`, aviso ? 9000 : 4000);
-    $("#f-save").reset();
-    const g = run.gas, a = run.aire; run = null; pre.gas = g; pre.aire = a;
-    $("#setup").querySelectorAll("input,select").forEach(x=>x.disabled = false);
-    renderEvs(); renderLv(); draw(); readouts(); loadLots(); loadRefs();
+    flash(out ? `Tanda #${completing.lote} completa.` : `Datos de la tanda #${completing.lote} guardados; sigue sin pesar.`);
+    completing = null; loadPend();
   }catch(err){
-    $("#sv-err").textContent = "No se pudo guardar: " + (err.message || err) + ". La curva sigue aquí; intenta otra vez.";
+    $("#sv-err").textContent = "No se pudo guardar: " + (err.message || err) + ". Intenta otra vez.";
   }finally{ b.disabled = false; }
 };
 
@@ -729,7 +785,7 @@ setInterval(()=>{ if($("#d-sens").open) $("#c-live").textContent = R.bt!=null ||
 /* ================= arranque ================= */
 renderEvs(); renderLv(); draw(); readouts(); setPill();
 requireSession(()=>{
-  loadLots(); loadRefs(); offerDraft();
+  loadLots(); loadRefs(); offerDraft(); loadPend(); flushCola();
   if(cfg.mode==="sim") connect(false);
   else if(cfg.mode==="net") connect(false);
   else if(cfg.mode==="usb") connect(false);   // si Chrome ya dio permiso al hub, conecta sin preguntar
