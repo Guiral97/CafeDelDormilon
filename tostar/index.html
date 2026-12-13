@@ -608,11 +608,15 @@ function readSetup(){
     titulo: $("#s-titulo").value.trim(), ref: ref ? ref.id : null,
     origen: lot ? `${lot.codigo}${lot.txt?" · "+lot.txt:""}` : "", humedad_verde: lot ? lot.humedad : null, densidad_verde: lot ? lot.densidad : null};
 }
+async function selPerg(){   // sin las columnas de maquila todavía: se pide sin ellas
+  const r = await sb.from("lotes_pergamino").select("codigo,proveedor,variedad,proceso,tipo,cliente");
+  return r.error ? await sb.from("lotes_pergamino").select("codigo,proveedor,variedad,proceso") : r;
+}
 async function loadLots(){
   const sel = $("#s-lote");
   const [tr, pe, to] = await Promise.all([
     sb.from("trillas").select("codigo,fecha,origen,excelso_kg,humedad,densidad").order("fecha",{ascending:false}),
-    sb.from("lotes_pergamino").select("codigo,proveedor,variedad,proceso"),
+    selPerg(),
     sb.from("tostiones").select("lote_verde,verde_g,estado").not("lote_verde","is",null)
   ]);
   if(tr.error){ sel.innerHTML = `<option value="">Sin almacén todavía</option>`; $("#s-lote-s").textContent = "Corre supabase/almacen.sql para elegir lotes. Mientras tanto, la tanda se guarda sin lote."; return; }
@@ -620,7 +624,7 @@ async function loadLots(){
   (to.data||[]).forEach(t=>{ if(t.estado!=="descartada") used.set(t.lote_verde, (used.get(t.lote_verde)||0) + (+t.verde_g||0)); });
   lots = (tr.data||[]).map(t=>{
     const ps = (t.origen||[]).map(o=>P.get(o.codigo)).filter(Boolean);
-    const txt = [...new Set(ps.map(p=>[p.proveedor, p.variedad].filter(Boolean).join(" ")))].join(", ");
+    const txt = [...new Set(ps.map(p=>[(p.tipo||"").toLowerCase()==="maquila" ? "Maquila " + (p.cliente||"") : p.proveedor, p.variedad].filter(Boolean).join(" ").replace(/\s+/g," ").trim()))].join(", ");
     return {...t, txt, disp: (+t.excelso_kg||0)*1000 - (used.get(t.codigo)||0)};
   });
   const keep = sel.value || (()=>{ try{ return localStorage.getItem("tostar-lote"); }catch{ return ""; } })();
