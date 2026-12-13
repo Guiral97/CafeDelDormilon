@@ -243,6 +243,7 @@ body{background:var(--bg)}
     <h2 class="serif" style="font-size:1.6rem" id="sv-h">Completar tanda</h2>
     <p class="meta" id="sv-info"></p>
     <div class="two">
+      <div class="w2"><label for="sv-verde">Café verde que se cargó (g)</label><input id="sv-verde" type="number" inputmode="numeric" min="1" step="1" autocomplete="off"></div>
       <div class="w2"><label for="sv-tost">Tostado que salió (g)</label><input id="sv-tost" type="number" inputmode="numeric" min="0" step="1" style="font-size:2rem;font-weight:800;min-height:64px;text-align:center" autocomplete="off">
         <div class="row" style="margin-top:6px;flex-wrap:wrap" id="sv-q"><button type="button" class="btn small" data-d="-50">−50</button><button type="button" class="btn small" data-d="-10">−10</button><button type="button" class="btn small" data-d="10">+10</button><button type="button" class="btn small" data-d="50">+50</button><button type="button" class="btn small ghost" id="sv-esp" hidden>Usar el esperado</button></div></div>
       <div><label for="sv-nivel">Nivel</label><select id="sv-nivel"><option value="">—</option><option>Claro</option><option>Medio</option><option>Medio-oscuro</option><option>Oscuro</option></select></div>
@@ -1051,7 +1052,8 @@ async function loadMerma(){
   const m = data.filter(t=>t.estado!=="descartada" && +t.verde_g>0 && +t.tostado_g>0).slice(0,20).map(t=>1 - t.tostado_g/t.verde_g).filter(v=>v>0.02 && v<0.4);
   mermaHist = {n:m.length, prom: m.length >= 3 ? m.reduce((a,b)=>a+b,0)/m.length : null};
 }
-const pesoEsp = () => completing && mermaHist.prom!=null ? Math.round(completing.verde_g * (1 - mermaHist.prom)) : null;
+const verdeSv = () => readNum($("#sv-verde").value) || (completing && +completing.verde_g) || 0;
+const pesoEsp = () => completing && mermaHist.prom!=null && verdeSv() ? Math.round(verdeSv() * (1 - mermaHist.prom)) : null;
 let mermaOdd = false;
 /* tandas de la app sin pesar */
 let pend = [];
@@ -1071,6 +1073,7 @@ function openCompletar(t){
   completing = t; $("#f-save").reset();
   $("#sv-h").textContent = `Completar tanda #${t.lote}`;
   $("#sv-info").textContent = `${t.titulo} · ${dayLabel(t.fecha)} · ${t.duracion_s?mmss(t.duracion_s)+" de tueste · ":""}${num(t.verde_g,0)} g de verde${t.lote_verde?" · "+t.lote_verde:""}`;
+  $("#sv-verde").value = Math.round(+t.verde_g || 0) || "";
   $("#sv-notas").value = t.notas || "";
   $("#sv-later").textContent = "Cerrar"; $("#sv-go").textContent = "Guardar datos";
   $("#sv-err").textContent = ""; mermaOdd = false; mermaUi(); merma(); $("#d-save").showModal(); setTimeout(()=>$("#sv-tost").focus(), 50);
@@ -1080,7 +1083,7 @@ function mermaUi(){   // lo esperado, según tu historial
   b.hidden = e==null; if(e!=null) b.textContent = `Usar el esperado · ${num(e,0)} g`;
   $("#sv-tost").placeholder = e!=null ? String(e) : "";
 }
-const mermaPct = () => { const o = readNum($("#sv-tost").value), v = completing && completing.verde_g; return o && v ? (1 - o/v)*100 : null; };
+const mermaPct = () => { const o = readNum($("#sv-tost").value), v = completing && verdeSv(); return o && v ? (1 - o/v)*100 : null; };
 function merma(){
   const m = mermaPct(), e = pesoEsp();
   const odd = m!=null && (m < 8 || m > 25);
@@ -1095,6 +1098,7 @@ $("#sv-q").onclick = e=>{
   mermaOdd = false; merma();
 };
 $("#sv-tost").oninput = ()=>{ mermaOdd = false; merma(); };
+$("#sv-verde").oninput = ()=>{ mermaOdd = false; mermaUi(); merma(); };
 $("#sv-later").onclick = ()=>$("#d-save").close();
 $("#f-save").onsubmit = async e=>{
   e.preventDefault();
@@ -1104,7 +1108,8 @@ $("#f-save").onsubmit = async e=>{
     const out = Math.round(readNum($("#sv-tost").value) || 0) || null;
     const mm = mermaPct();
     if(mm!=null && (mm < 8 || mm > 25) && !mermaOdd){ mermaOdd = true; $("#sv-err").textContent = `La merma sale ${pct(mm)}, fuera de lo normal. Revisa el peso; si es correcto, toca «Guardar datos» otra vez.`; return; }
-    const base = {tostado_g: out, estado: out ? "completa" : "nueva", notas: $("#sv-notas").value.trim(), ultimo_cambio_por: me};
+    const verde = Math.round(verdeSv()) || completing.verde_g;
+    const base = {verde_g: verde, tostado_g: out, estado: out ? "completa" : "nueva", notas: $("#sv-notas").value.trim(), ultimo_cambio_por: me};
     const extra = {nivel: $("#sv-nivel").value || null, humedad_tostado: readNum($("#sv-hum").value), densidad_tostado: readNum($("#sv-den").value)};
     let {error} = await sb.from("tostiones").update({...base, ...extra}).eq("id", completing.id);
     if(colErr(error)) ({error} = await sb.from("tostiones").update(base).eq("id", completing.id));

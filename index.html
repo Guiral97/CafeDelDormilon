@@ -595,6 +595,8 @@ textarea{min-height:76px;resize:vertical}
           <div class="chart" id="t-curve"></div>
           <p class="meta" id="t-curve-sum"></p>
         </div>
+        <label for="t-verde">Café verde que se cargó (gramos)</label>
+        <input id="t-verde" type="number" min="1" step="1" inputmode="numeric">
         <label for="t-tostado">Peso del café tostado (gramos)</label>
         <input id="t-tostado" type="number" min="0" step="1" inputmode="numeric">
         <p class="fit" id="t-merma"></p>
@@ -1128,6 +1130,7 @@ function openTost(id){
   tEditing = t;
   $("#ttitle").textContent = tName(t);
   $("#t-info").textContent = [tDay(t), tWhen(t), kgOf(+t.verde_g)+" de verde", mins(t.duracion_s)].filter(Boolean).join(" · ");
+  $("#t-verde").value = +t.verde_g>0 ? Math.round(t.verde_g) : "";
   $("#t-tostado").value = +t.tostado_g>0 ? Math.round(t.tostado_g) : "";
   $("#t-tostado").placeholder = `Estimado: ${Math.round(t.verde_g*(1-lossNow()))}`;
   $("#t-origen").value = t.origen;
@@ -1238,9 +1241,10 @@ function drawCurve(){
 addEventListener("resize", ()=>{ if($("#tdlg").open) requestAnimationFrame(drawCurve); });
 function calcTost(){
   const t = tEditing; if(!t) return;
-  const out = +$("#t-tostado").value || 0, base = out || t.verde_g*(1-lossNow());
-  $("#ttotal").textContent = out && t.verde_g ? pct((1-out/t.verde_g)*100) : "—";
-  $("#t-merma").textContent = out ? `Se perdieron ${fmtG(t.verde_g-out)} en el tueste`
+  const verde = +$("#t-verde").value > 0 ? +$("#t-verde").value : +t.verde_g;   // el verde se puede corregir aquí
+  const out = +$("#t-tostado").value || 0, base = out || verde*(1-lossNow());
+  $("#ttotal").textContent = out && verde ? pct((1-out/verde)*100) : "—";
+  $("#t-merma").textContent = out ? `Se perdieron ${fmtG(verde-out)} en el tueste`
     : `Sin pesar se calcula con la merma ${realLoss()!==null?"real":"estimada"} de ${pct(lossNow()*100)}`;
   const sel = [...document.querySelectorAll(".t-ped:checked")].map(i=>orders.find(o=>o.id===i.value)).filter(Boolean);
   const need = sel.reduce((a,o)=>a+grams(o),0), f = $("#t-fit");
@@ -1270,6 +1274,7 @@ function restoreTost(id){
   const t = tosts.find(x=>x.id===id); if(t) saveTost(t, {estado: +t.tostado_g>0 ? "completa" : "nueva"});
 }
 $("#t-tostado").addEventListener("input", calcTost);
+$("#t-verde").addEventListener("input", calcTost);
 $("#t-pedidos").addEventListener("change", calcTost);
 $("#t-origenes").addEventListener("click", e=>{
   const b = e.target.closest(".chip"); if(!b) return;
@@ -1284,11 +1289,11 @@ $("#tdiscard").onclick = ()=>{
 $("#tform").addEventListener("submit", e=>{
   e.preventDefault();
   const t = tEditing; if(!t) return;
-  const out = Math.round(+$("#t-tostado").value || 0);
-  if(out && out >= t.verde_g && !confirm("El tostado pesa igual o más que el verde. ¿Guardar así?")) return;
+  const out = Math.round(+$("#t-tostado").value || 0), verde = Math.round(+$("#t-verde").value || 0) || t.verde_g;
+  if(out && out >= verde && !confirm("El tostado pesa igual o más que el verde. ¿Guardar así?")) return;
   const ped = [...document.querySelectorAll(".t-ped:checked")].map(i=>i.value);
   const calidad = "humedad_tostado" in t ? {humedad_tostado: numOrNull($("#t-humedad").value, 1), densidad_tostado: numOrNull($("#t-densidad").value, 0)} : {};
-  saveTost(t, {tostado_g: out || null, origen: $("#t-origen").value.trim(), notas: $("#t-notas").value.trim(), pedidos: ped, estado: out ? "completa" : "nueva", ...calidad});
+  saveTost(t, {verde_g: verde, tostado_g: out || null, origen: $("#t-origen").value.trim(), notas: $("#t-notas").value.trim(), pedidos: ped, estado: out ? "completa" : "nueva", ...calidad});
   if($("#t-avanzar").checked) ped.forEach(id=>{ const o = orders.find(x=>x.id===id); if(o && o.estado==="nuevo") persist({...o, estado:"tostando"}); });
   $("#tdlg").close();
 });
