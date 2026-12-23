@@ -47,3 +47,9 @@ Si se recarga o se cierra la página a mitad de un tueste, al volver a abrirla o
 Siguen funcionando igual. Las tandas que suben de Artisan aparecen en Almacén → Tuestes con la etiqueta
 «Artisan». Ahí se les asigna el lote verde. Ojo: si tuestas con Artisan y con la app el mismo día, los números de tanda
 de los dos pueden repetirse, porque Artisan lleva su propio contador.
+
+## Si no conecta por USB (versión publicada o local)
+
+- Chrome da permiso **por dirección**: el de `file:///…` o `localhost` no sirve en `guiral97.github.io`. La primera vez en cada una, toca **Sensores → Conectar** y elige el VINT Hub en la lista.
+- El hub solo lo puede abrir **un programa a la vez**: cierra las otras pestañas de Tostar (también la local), Artisan y el Phidget Control Panel.
+- Tostar revisa qué ve del hub y avisa con claridad: sin hub, hub sin sensor, o sensor en otro puerto (en ese caso ajusta el puerto solo).

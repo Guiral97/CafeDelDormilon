@@ -294,6 +294,25 @@ async function disconnect(){
   if(phConn){ try{ phConn.close(); }catch{} try{ phConn.delete && phConn.delete(); }catch{} phConn = null; }
   R.bt = R.et = null;
 }
+/* mira qué dispositivos ve la librería (hasta 4 s): sirve para diagnosticar y para encontrar el puerto del TMP1101 */
+async function escanear(){
+  const r = {devs:0, serie:0, temp:[]};
+  let mgr = null;
+  try{
+    mgr = new phidget22.Manager({
+      onDeviceAttach: d=>{ r.devs++; try{ if(!r.serie) r.serie = d.getSerialNumber ? d.getSerialNumber() : (d.serialNumber||0); }catch{} },
+      onAttach: ch=>{ try{
+        if(ch.getChannelClassName() !== "TemperatureSensor") return;
+        r.temp.push({hubPort: ch.getHubPort(), canal: ch.getChannel(), serie: ch.getDeviceSerialNumber()});
+        if(!r.serie) r.serie = ch.getDeviceSerialNumber();
+      }catch{} }
+    });
+    mgr.open();
+    for(let i=0;i<40 && !r.temp.length;i++) await new Promise(ok=>setTimeout(ok,100));
+  }catch{}
+  finally{ try{ mgr && mgr.close(); }catch{} }
+  return r;
+}
 async function connect(fromClick){
   // El permiso USB hay que pedirlo ya, dentro del clic: si antes se espera la descarga de la librería,
   // Chrome da el clic por vencido, no muestra la lista de dispositivos y el sensor nunca aparece («Open timed out»).
@@ -316,8 +335,10 @@ async function connect(fromClick){
       const libReady = loadScript(lib);
       await libReady;
       phConn = new phidget22.USBConnection();
-      if(!(await navigator.usb.getDevices()).some(d=>d.vendorId===0x06c2))
+      if(!(await navigator.usb.getDevices()).some(d=>d.vendorId===0x06c2)){
+        if(!fromClick){ setPill("Falta permiso USB: Sensores → Conectar", ""); return; }   // al abrir la página no hay permiso todavía: no es un error
         throw new Error(usbErr || "Chrome no tiene permiso para el hub. Toca Conectar y elige «VINT Hub» en la lista");
+      }
       await phConn.connect();
     } else {
       await loadScript(lib);
@@ -325,6 +346,22 @@ async function connect(fromClick){
       phConn.onDisconnect = () => setPill("Se perdió el Network Server", "bad");
       await phConn.connect();
     }
+    // ¿qué ve la librería? Sirve para decir con claridad qué falla y para encontrar sola el puerto del TMP1101
+    const vistos = await escanear();
+    if(!vistos.devs){
+      throw Object.assign(new Error(cfg.mode==="usb"
+        ? "Chrome tiene permiso pero no logra abrir el hub. Cierra las otras pestañas de Tostar, Artisan y el Phidget Control Panel, desconecta y vuelve a conectar el cable USB del hub, y toca Conectar otra vez."
+        : "El Network Server responde pero no ve ningún hub: revisa que el hub esté conectado por USB."), {claro:true});
+    }
+    if(!vistos.temp.length){
+      throw Object.assign(new Error(`Veo el hub (serie ${vistos.serie||"?"}) pero ningún sensor de temperatura. Revisa que el TMP1101 esté bien enchufado al puerto ${cfg.hub} del hub y que el cable sea el correcto.`), {claro:true});
+    }
+    if(!vistos.temp.some(t=>t.hubPort===+cfg.hub)){
+      const p = [...new Set(vistos.temp.map(t=>t.hubPort))];
+      if(p.length===1){ cfg.hub = p[0]; saveCfg(); flash(`El TMP1101 está en el puerto ${p[0]} del hub: lo ajusté solo.`, 7000); fillSens(); }
+      else throw Object.assign(new Error(`El TMP1101 aparece en los puertos ${p.join(", ")}, no en el ${cfg.hub}. Elige el puerto correcto en «Puerto del hub».`), {claro:true});
+    }
+    if(!cfg.serial && vistos.serie && vistos.temp.every(t=>t.serie===vistos.serie)) cfg.serial = String(vistos.serie), saveCfg();
     for(const [key, chn] of [["bt", +cfg.bt], ["et", +cfg.et]]){
       const ch = new phidget22.TemperatureSensor();
       if(cfg.serial) ch.setDeviceSerialNumber(+cfg.serial);
@@ -338,11 +375,12 @@ async function connect(fromClick){
       ch.onTemperatureChange = v => { R[key] = v; R[key==="bt"?"seenBt":"seenEt"] = now(); };
       ch.onError = (code, d) => { if(/range|saturat|open/i.test(d||"")){ R[key] = null; } };
       phChans.push(ch);
-      await ch.open(6000);
+      await ch.open(12000);
     }
     setPill();
   }catch(e){
     const m = String(e && e.message || e);
+    if(e && e.claro){ $("#c-err").textContent = m; setPill("Error de sensores", "bad"); if(!$("#d-sens").open) flash("No se pudieron leer los sensores. Abre «Sensores».", 6000); return; }
     $("#c-err").textContent = cfg.mode==="net"
       ? `No se pudo conectar (${m}). Revisa que el Phidget Network Server y su Web Server estén activos en ${cfg.host}:${cfg.port}, y que el TMP1101 esté en el puerto ${cfg.hub} del hub.`
       : `No se pudo abrir por USB (${m}). Si Artisan o el Network Server están usando el hub, ciérralos o usa el modo Network Server.`;
