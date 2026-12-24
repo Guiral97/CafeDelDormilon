@@ -38,6 +38,15 @@
   window.supabase = {createClient(){ return {
     from: t => new Q(t),
     auth:{ getSession: async()=>({data:{session}}), onAuthStateChange(){}, signInWithPassword: async()=>({}), signOut: async()=>({}) },
-    channel(){ const c = {on(){ return c; }, subscribe(){ return c; }}; return c; }
+    // canales: los de «broadcast» viajan entre pestañas del mismo navegador (BroadcastChannel); el resto se ignora
+    channel(name){
+      const hs = [], c = {
+        on(type, filt, cb){ if(type==="broadcast") hs.push([filt.event, cb]); return c; },
+        subscribe(cb){ if(typeof BroadcastChannel!=="undefined"){ c.bc = new BroadcastChannel("mock-"+name); c.bc.onmessage = m=>hs.forEach(([ev,fn])=>{ if(ev===m.data.event) fn({payload:m.data.payload}); }); } cb && setTimeout(()=>cb("SUBSCRIBED"),0); return c; },
+        async send(m){ c.bc && c.bc.postMessage({event:m.event, payload:JSON.parse(JSON.stringify(m.payload))}); return "ok"; }
+      };
+      return c;
+    },
+    removeChannel(c){ try{ c.bc && c.bc.close(); }catch{} }
   }; }};
 })();

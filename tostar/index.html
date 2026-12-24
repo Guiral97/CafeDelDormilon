@@ -46,6 +46,7 @@ body{background:var(--bg)}
   <a class="back" href="../">← App</a>
   <h1>Tostar</h1>
   <span class="pill" id="pill"><i></i><span id="pill-t">Sin sensores</span></span>
+  <button class="btn small" id="b-esp">Ver en el teléfono</button>
   <button class="btn small" id="b-sens">Sensores</button>
   <a class="btn small" href="../almacen/#hoy">Qué tostar hoy</a>
   <a class="btn small" href="../almacen/">Almacén</a>
@@ -107,6 +108,8 @@ body{background:var(--bg)}
 .small-note{font-size:.82rem;color:var(--muted);margin:6px 0 0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .two .w2{grid-column:1/-1}
+/* visor del teléfono: solo se mira, no hay controles */
+.espejo #setup,.espejo #evbox,.espejo #alm,.espejo #pend,.espejo #notasbox,.espejo #ctlf,.espejo #b-sens,.espejo #b-esp{display:none!important}
 .msg{padding:12px 14px;border-radius:12px;background:var(--card);border:1.5px solid var(--accent);margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .msg span{flex:1 1 240px;font-weight:600}
 /* control flotante de fuego y aire: queda encima de todo, sin mover ni tapar los botones de eventos */
@@ -142,7 +145,7 @@ body{background:var(--bg)}
         <p class="small-note" id="s-ref-s"></p>
       </div>
 
-      <div class="box">
+      <div class="box" id="evbox">
         <h2>Eventos <span class="meta" style="text-transform:none;letter-spacing:0">· barra espaciadora = siguiente</span></h2>
         <p class="small-note" id="run-sum" hidden></p>
         <div class="evs" id="evs"></div>
@@ -191,7 +194,7 @@ body{background:var(--bg)}
         <div id="pend-l"></div>
       </div>
 
-      <div class="box">
+      <div class="box" id="notasbox">
         <h2>Notas en la curva</h2>
         <form class="row" id="f-nota"><input id="nota" placeholder="Anotar algo en la curva" autocomplete="off" aria-label="Nota"><button class="btn small">Anotar</button></form>
       </div>
@@ -207,6 +210,20 @@ body{background:var(--bg)}
     <p class="small-note">Arrastra el título para moverlo. ↑ / ↓ suben o bajan el fuego.</p>
   </div>
 </div>
+<dialog id="d-esp">
+  <div style="padding:18px">
+    <h2 class="serif" style="font-size:1.6rem">Ver en el teléfono</h2>
+    <p class="meta">El teléfono muestra la curva, las lecturas, las proyecciones y las alarmas en vivo, solo para mirar. No guarda nada ni cambia el tueste.</p>
+    <ol class="small-note" style="padding-left:18px;margin:10px 0">
+      <li>Abre este enlace en el teléfono (te pide entrar con la misma cuenta).</li>
+      <li>Deja esta pestaña abierta en el PC: es la que lee los sensores.</li>
+    </ol>
+    <input id="esp-url" readonly aria-label="Enlace para el teléfono" style="width:100%">
+    <div class="row"><button class="btn primary" id="esp-cp" type="button">Copiar enlace</button><button class="btn ghost" id="esp-x" type="button">Cerrar</button></div>
+    <p class="small-note" id="esp-st"></p><p class="small-note" id="esp-ok"></p>
+  </div>
+</dialog>
+
 <dialog id="d-sens">
   <form id="f-sens" style="padding:18px">
     <h2 class="serif" style="font-size:1.6rem">Sensores</h2>
@@ -263,6 +280,7 @@ body{background:var(--bg)}
 <script>
 {
 /* ================= estado ================= */
+const ESPEJO = new URLSearchParams(location.search).get("ver")==="1";   // visor del teléfono: solo mira
 const CFG_KEY = "tostar-config", DRAFT_KEY = "tostar-borrador", REF_KEY = "tostar-ref";
 const cfg = Object.assign({mode:"off", host:"localhost", port:8989, hub:0, serial:"", bt:0, et:1, tc:"K", sim:1, auto:true, tDry:150, tFc:196, tDrop:210, dtr:15, aucBase:100, autoDry:false, alarmas:[{id:"d-dry",t:"antes",e:"dry",s:20,m:""},{id:"d-fcs",t:"antes",e:"fcs",s:30,m:""},{id:"d-drop",t:"antes",e:"drop",s:30,m:""}]}, (()=>{ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } })());
 const saveCfg = () => { try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch{} };
@@ -389,6 +407,7 @@ async function connect(fromClick){
 }
 function setPill(text, cls){
   const p = $("#pill");
+  if(ESPEJO){ const ok = espUlt && now() - espUlt < 8000; p.className = "pill " + (ok ? "on" : ""); $("#pill-t").textContent = espErr ? "Espejo · sin conexión a Realtime" : ok ? "Espejo · en vivo" : "Espejo · esperando al PC"; return; }
   const live = cfg.mode!=="off" && R.bt!=null;
   p.className = "pill " + (cls || (cfg.mode==="sim" ? "sim" : live ? "on" : ""));
   $("#pill-t").textContent = text || ({off:"Sin sensores", sim:"Simulador", net:"Phidget (red)", usb:"Phidget (USB)"}[cfg.mode] + (cfg.mode!=="off"&&cfg.mode!=="sim"&&!live?" · esperando":""));
@@ -422,7 +441,7 @@ function tick(){
   const sp = cfg.mode==="sim" ? (+cfg.sim||1) : 1;
   if(now() - lastTick < 1000/sp) return;
   lastTick = now();
-  if(run && !run.done && R.bt!=null){
+  if(!ESPEJO && run && !run.done && R.bt!=null){
     const t = Math.round(sp===1 ? tNow() : (run.s.length ? run.s[run.s.length-1].t + 1 : 0));
     if(sp!==1) run.t0 = now() - t*1000;   // en simulador acelerado, el reloj avanza con las muestras
     if(!run.s.length || t > run.s[run.s.length-1].t){
@@ -430,9 +449,9 @@ function tick(){
       calcRor(); detectTP(); checkAlarms(); autoSecado();
     }
   }
-  calcProy(); checkAlarmasEv(); nTick++; autoCarga(); prePush();
+  calcProy(); if(!ESPEJO){ checkAlarmasEv(); autoCarga(); } nTick++; prePush(); espEmitir();
   draw(); readouts();
-  if(run && now() - (run.savedAt||0) > 5000) saveDraft();
+  if(!ESPEJO && run && now() - (run.savedAt||0) > 5000) saveDraft();
 }
 /* carga automática: el grano frío enfría la sonda de golpe. Se mira un buffer de 90 lecturas (1 por segundo).
    Dispara si en los últimos 10 s el BT cayó ≥ 12 °C desde un pico ≥ 100 °C que venía estable o subiendo
@@ -599,7 +618,7 @@ function checkAlarmasEv(){
     else { const te = run.ev[a.e]; ok = te!=null && last >= te + (+a.s||0); }
     if(ok){ run.alF[a.id] = 1; sonar.push(a.m || almTxt(a)); }
   });
-  if(sonar.length){ beep(); flash("⏰ " + [...new Set(sonar)].join(" · "), 7000); }   // varias a la vez: un solo aviso
+  if(sonar.length){ const m = [...new Set(sonar)].join(" · "); beep(); flash("⏰ " + m, 7000); espAlarma(m); }   // varias a la vez: un solo aviso
 }
 $("#alm-t").onchange = ()=>{ $("#alm-e").innerHTML = almOpts($("#alm-t").value); };
 $("#alm-e").innerHTML = almOpts("antes");
@@ -625,7 +644,7 @@ function detectTP(){
 function alarmsList(){ return ($("#s-alarm").value||"").split(/[;,\s]+/).map(readNum).filter(n=>n>0); }
 function checkAlarms(){
   const bt = run.s[run.s.length-1].bt;
-  alarmsList().forEach(a=>{ if(bt >= a && !alarmsFired.has(a) && run.ev.tp!=null){ alarmsFired.add(a); beep(); flash(`El grano llegó a ${num(a,0)} °C`, 6000); } });
+  alarmsList().forEach(a=>{ if(bt >= a && !alarmsFired.has(a) && run.ev.tp!=null){ alarmsFired.add(a); beep(); flash(`El grano llegó a ${num(a,0)} °C`, 6000); espAlarma(`El grano llegó a ${num(a,0)} °C`); } });
 }
 let actx = null;
 function beep(){
@@ -745,14 +764,14 @@ $("#f-nota").onsubmit = e => {
 };
 
 addEventListener("keydown", e=>{
-  if(e.target.closest("input,textarea,select") || document.querySelector("dialog[open]")) return;
+  if(ESPEJO || e.target.closest("input,textarea,select") || document.querySelector("dialog[open]")) return;
   if(e.code==="Space"){ e.preventDefault(); const k = nextEv(); if(k) mark(k); return; }
   const ev = EVS.find(x=>x.key===e.key.toUpperCase()); if(ev){ e.preventDefault(); mark(ev.k); return; }
   if(e.key==="ArrowUp"||e.key==="ArrowDown"){ e.preventDefault();
     const cur = (run?run.gas:pre.gas) ?? 60, n = Math.max(0, Math.min(100, cur + (e.key==="ArrowUp" ? 5 : -5)));
     setCtl("gas", n); }
 });
-addEventListener("beforeunload", e=>{ if(run && !run.saved && run.s.length > 5){ saveDraft(); e.preventDefault(); e.returnValue = ""; } });
+addEventListener("beforeunload", e=>{ if(!ESPEJO && run && !run.saved && run.s.length > 5){ saveDraft(); e.preventDefault(); e.returnValue = ""; } });
 
 /* ================= lecturas y fases ================= */
 function readouts(){
@@ -1159,6 +1178,73 @@ $("#f-save").onsubmit = async e=>{
   }finally{ b.disabled = false; }
 };
 
+/* ================= espejo: el PC emite lo que pasa y el teléfono lo mira (solo lectura) ================= */
+/* Va por Supabase Realtime (broadcast): no se guarda nada. El visor abre tostar/?ver=1, avisa que está mirando
+   («hola», cada 20 s) y el PC emite cada segundo mientras haya un visor reciente. Cada 15 s manda la curva completa. */
+const ESP_CANAL = "tostar-espejo";
+let espCh = null, espViewer = 0, espSnapT = 0, espModo = "", espUlt = 0, espRefId = null, espErr = "";
+function espIniciar(){
+  espCh = sb.channel(ESP_CANAL, {config:{broadcast:{self:false}}});
+  if(!ESPEJO) espCh.on("broadcast", {event:"hola"}, ()=>{ espViewer = now(); espSnapT = 0; });
+  else {
+    espCh.on("broadcast", {event:"e"}, m=>espRecibir(m.payload));
+    espCh.on("broadcast", {event:"al"}, m=>{ beep(); flash("⏰ " + m.payload.m, 8000); try{ navigator.vibrate && navigator.vibrate([200,100,200]); }catch{} });
+  }
+  espCh.subscribe(st=>{ espErr = st==="CHANNEL_ERROR" || st==="TIMED_OUT" ? st : ""; if(ESPEJO && st==="SUBSCRIBED") espHola(); });
+  if(ESPEJO) setInterval(espHola, 20000);
+}
+const espHola = () => { if(espCh) espCh.send({type:"broadcast", event:"hola", payload:{}}); };
+function espEmitir(){
+  if(ESPEJO || !espCh || now() - espViewer > 45000) return;
+  const r = run, modo = !r ? "pre" : r.done ? "fin" : "run", last = r && r.s.length ? r.s[r.s.length-1] : null;
+  const p = {id: r ? r.t0 : 0, modo, bt: R.bt==null ? null : +R.bt.toFixed(1), et: R.et==null ? null : +R.et.toFixed(1),
+    gas: curCtl("gas"), aire: curCtl("aire"), ev: r ? r.ev : {},
+    cfg: {tDry:cfg.tDry, tFc:cfg.tFc, tDrop:cfg.tDrop, dtr:cfg.dtr, aucBase:cfg.aucBase}};
+  if(r){ p.ctl = r.ctl; p.notes = r.notes; if(last) p.m = [last.t, last.bt, last.et, last.ror==null ? null : +last.ror.toFixed(1)]; }
+  if(modo !== espModo || now() - espSnapT > 15000){
+    espModo = modo; espSnapT = now();
+    p.snap = {pre: PRE.slice(-300).map(q=>[q.n - nTick, +q.bt.toFixed(1), q.et==null ? null : +q.et.toFixed(1)])};
+    if(r) Object.assign(p.snap, {s: r.s.map(q=>[q.t, q.bt, q.et, q.ror==null ? null : +q.ror.toFixed(1)]), chargeBt: r.chargeBt, ref: r.setup.ref || null,
+      setup: {titulo: r.setup.titulo, lote_verde: r.setup.lote_verde, verde_g: r.setup.verde_g}, rpre: r.pre || []});
+  }
+  espCh.send({type:"broadcast", event:"e", payload:p});
+}
+const espAlarma = m => { if(espCh && !ESPEJO && now() - espViewer < 45000) espCh.send({type:"broadcast", event:"al", payload:{m}}); };
+function espRecibir(p){
+  espUlt = now();
+  R.bt = p.bt; R.et = p.et; R.seenBt = R.seenEt = now();
+  Object.assign(cfg, p.cfg || {});   // las metas del PC, solo en memoria
+  if(p.snap){
+    PRE.length = 0; (p.snap.pre || []).forEach(q=>PRE.push({n: nTick + q[0], bt: q[1], et: q[2]}));
+    if(p.modo === "pre"){ run = null; }
+    else {
+      const hecho = p.modo === "fin", antes = run && run.id === p.id ? run : null;
+      run = {id: p.id, t0: p.id, s: (p.snap.s || []).map(q=>({t:q[0], bt:q[1], et:q[2], ror:q[3]})), ev: p.ev, ctl: p.ctl || [], notes: p.notes || [], pre: p.snap.rpre || [],
+        chargeBt: p.snap.chargeBt, setup: p.snap.setup || {}, gas: p.gas, aire: p.aire, done: hecho, saved: hecho, dropN: antes ? antes.dropN : (hecho ? nTick : 0)};
+      if(hecho){ PRE.length = 0; }
+      if((p.snap.ref || null) !== espRefId){ espRefId = p.snap.ref || null; espCargarRef(espRefId); }
+    }
+  } else if(p.modo === "pre"){ run = null; }
+  else if(run && run.id === p.id){
+    if(p.m && (!run.s.length || p.m[0] > run.s[run.s.length-1].t)) run.s.push({t:p.m[0], bt:p.m[1], et:p.m[2], ror:p.m[3]});
+    run.ev = p.ev; run.ctl = p.ctl || run.ctl; run.notes = p.notes || run.notes; run.gas = p.gas; run.aire = p.aire;
+    if(p.modo === "fin" && !run.done){ run.done = true; run.saved = true; run.dropN = nTick; PRE.length = 0; }
+  } else if(p.modo !== "pre") espHola();   // llegó a mitad de un tueste y le falta la curva
+  renderLv(); renderEvs(); draw(); readouts();
+}
+async function espCargarRef(id){
+  if(!id){ ref = null; return; }
+  const {data} = await sb.from("tostiones").select("id,lote,titulo,curva").eq("id", id).maybeSingle();
+  ref = data && data.curva && data.curva.t ? data : null;
+}
+/* quien emite: diálogo con el enlace para el teléfono */
+$("#b-esp").onclick = ()=>{
+  const url = location.origin + location.pathname + "?ver=1";
+  $("#esp-url").value = url; $("#esp-ok").textContent = ""; $("#d-esp").showModal();
+};
+$("#esp-cp").onclick = async ()=>{ try{ await navigator.clipboard.writeText($("#esp-url").value); $("#esp-ok").textContent = "Enlace copiado."; }catch{ $("#esp-url").select(); $("#esp-ok").textContent = "Cópialo a mano (Ctrl+C)."; } };
+$("#esp-x").onclick = ()=>$("#d-esp").close();
+setInterval(()=>{ if($("#d-esp").open){ const s = now() - espViewer; $("#esp-st").textContent = espErr ? "No hay conexión con Supabase Realtime (revisa que Realtime esté activo en el proyecto)." : espViewer && s < 45000 ? `Hay un teléfono mirando (hace ${Math.round(s/1000)} s).` : "Ningún teléfono mirando ahora. Abre el enlace en el teléfono."; } }, 1000);
 /* ================= diálogo de sensores ================= */
 function fillSens(){
   $$("#modes .chip").forEach(c=>c.setAttribute("aria-pressed", c.dataset.m===cfg.mode));
@@ -1184,6 +1270,8 @@ setInterval(()=>{ if($("#d-sens").open) $("#c-live").textContent = R.bt!=null ||
 /* ================= arranque ================= */
 renderEvs(); renderLv(); draw(); readouts(); setPill();
 requireSession(()=>{
+  espIniciar();
+  if(ESPEJO){ document.body.classList.add("espejo"); document.title = "Espejo · Tostar"; $("#pj").querySelectorAll("input").forEach(i=>i.disabled = true); return; }
   loadLots(); loadRefs(); offerDraft(); loadPend(); loadMerma(); flushCola(); setTimeout(renderRep, 1200);
   if(cfg.mode==="sim") connect(false);
   else if(cfg.mode==="net") connect(false);

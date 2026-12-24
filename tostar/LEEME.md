@@ -53,3 +53,11 @@ de los dos pueden repetirse, porque Artisan lleva su propio contador.
 - Chrome da permiso **por dirección**: el de `file:///…` o `localhost` no sirve en `guiral97.github.io`. La primera vez en cada una, toca **Sensores → Conectar** y elige el VINT Hub en la lista.
 - El hub solo lo puede abrir **un programa a la vez**: cierra las otras pestañas de Tostar (también la local), Artisan y el Phidget Control Panel.
 - Tostar revisa qué ve del hub y avisa con claridad: sin hub, hub sin sensor, o sensor en otro puerto (en ese caso ajusta el puerto solo).
+
+## Ver el tueste en el teléfono (modo espejo)
+
+1. En el PC, con Tostar leyendo los sensores, toca **Ver en el teléfono** y copia el enlace (`…/tostar/?ver=1`).
+2. Ábrelo en el teléfono, entra con la misma cuenta y deja el PC con su pestaña abierta.
+3. El teléfono muestra, solo para mirar, las lecturas, la curva, las proyecciones, el área bajo la curva y las alarmas (suena y vibra). No cambia el tueste ni guarda nada.
+
+Va por Supabase Realtime (broadcast), sin guardar datos. El PC solo emite mientras haya un teléfono mirando. Si se abre a mitad de un tueste, reconstruye la curva completa.
