@@ -31,6 +31,7 @@
 .wrap{max-width:1100px;margin:0 auto;padding:16px 16px 80px}
 @media print{.top,.tabs,.noprint,#flash{display:none!important}body{background:#fff}.card{box-shadow:none}}
 /* etiquetas */
+.etq-img{width:100%;max-width:400px;border:1px solid var(--line);background:#fff}
 #etq-print{display:none}
 #et-prev{margin-top:12px;overflow:auto;display:flex;justify-content:center}
 .etq{box-sizing:border-box;width:95mm;height:50mm;padding:3mm 4mm;background:#fff;color:#000;border:1px dashed #bbb;display:flex;flex-direction:column;gap:.6mm;overflow:hidden;font:500 8.5pt/1.2 Figtree,sans-serif;break-inside:avoid}
@@ -473,39 +474,115 @@ function vTrace(v){
 
 /* ---------- etiquetas: una por bolsa, con el origen que sale del rastreo ---------- */
 const ETQ = {
+  m220:   {l:"DIG-M220 por Bluetooth · 50 × 25 mm", w:50, h:25},
   carta:  {l:"Hoja carta adhesiva (10 por hoja)", w:95, h:50, page:"size:letter;margin:12mm 10mm"},
   r8050:  {l:"Impresora de etiquetas 80 × 50 mm", w:80, h:50, page:"size:80mm 50mm;margin:0"},
   r5030:  {l:"Impresora de etiquetas 50 × 30 mm", w:50, h:30, page:"size:50mm 30mm;margin:0"}
 };
-function etqHTML(e){
+function etqDatos(e){
   const P = [], T = []; const walk = n => { if(n.k==="P") P.push(n.x); if(n.k==="T") T.push(n.x); n.kids.forEach(walk); }; walk(up({k:"E", x:e}));
   const uq = a => [...new Set(a.filter(Boolean))].join(", ");
   const finca = uq(P.filter(p=>!isMaq(p)).map(p=>[p.proveedor,p.municipio].filter(Boolean).join(", "))), maq = uq(P.filter(isMaq).map(p=>p.cliente));
   const alt = uq(P.map(p=>p.altitud ? p.altitud+" msnm" : ""));
   const cafe = [uq(P.map(p=>p.variedad)), uq(P.map(p=>p.proceso)), alt].filter(Boolean).join(" · ");
   const tueste = [T.length ? "Tostado " + uq(T.map(t=>dayLabel(t.fecha))) : "", uq(T.map(t=>t.nivel))].filter(Boolean).join(" · ");
+  return {finca, maq, cafe, tueste};
+}
+function etqHTML(e){
+  const {finca, maq, cafe, tueste} = etqDatos(e);
   return `<div class="etq"><div class="eh"><img src="../img/logo.webp" alt=""><b>Café del Dormilón</b></div>
     ${finca?`<div class="eo">${esc(finca)}</div>`:""}${maq?`<div class="eo">Maquila: ${esc(maq)}</div>`:""}
     ${cafe?`<div class="ec">${esc(cafe)}</div>`:""}${tueste?`<div class="ec">${esc(tueste)}</div>`:""}
     <div class="ep">${esc(shortSize(e.presentacion))}${e.molienda?" · "+esc(e.molienda):""}</div>
     <div class="ef"><b>Lote ${esc(e.codigo)}</b><span>Consumir antes de ${esc(dayLabel(e.vence))}</span></div></div>`;
 }
+/* DIG-M220: se dibuja la etiqueta (400 × 200 puntos = 50 × 25 mm) y se manda como imagen.
+   La impresora corre la imagen ~14 puntos a la derecha y hacia arriba: por eso se dibuja en x 0…374, y 26…196. */
+function etqCanvas(e){
+  const d = etqDatos(e), c = document.createElement("canvas"); c.width = 400; c.height = 200;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0,0,400,200); g.fillStyle = "#000";
+  const corta = (t, max) => { if(g.measureText(t).width <= max) return t; while(t && g.measureText(t+"…").width > max) t = t.slice(0,-1); return t+"…"; };
+  const linea = (t, y, font, x=8, max=362) => { g.font = font; g.fillText(corta(t, max), x, y); };
+  linea("Café del Dormilón", 52, '30px "Young Serif", Georgia, serif');
+  let y = 76;
+  [[d.finca || (d.maq ? "Maquila: "+d.maq : ""), "800 20px Figtree, sans-serif"], [d.cafe, "600 18px Figtree, sans-serif"], [d.tueste, "600 18px Figtree, sans-serif"]]
+    .filter(([t])=>t).forEach(([t,f])=>{ linea(t, y, f); y += 22; });
+  linea(shortSize(e.presentacion) + (e.molienda ? " · "+e.molienda : ""), 148, "800 22px Figtree, sans-serif");
+  g.fillRect(8, 156, 362, 2);
+  linea("Lote " + e.codigo, 178, "800 20px Figtree, sans-serif");
+  linea("Consumir antes de " + dayLabel(e.vence), 196, "600 16px Figtree, sans-serif");
+  return c;
+}
+// imagen en blanco y negro con los comandos que entiende la impresora
+function m220Datos(c){
+  const px = c.getContext("2d").getImageData(0,0,400,200).data, raster = new Uint8Array(50*200);
+  for(let y=0; y<200; y++) for(let x=0; x<400; x++){ const i = (y*400+x)*4;
+    if(px[i]*.3 + px[i+1]*.59 + px[i+2]*.11 < 150) raster[y*50 + (x>>3)] |= 0x80 >> (x&7); }
+  return new Uint8Array([0x1B,0x4E,0x0D,0x03, 0x1B,0x4E,0x04,0x0A, 0x1F,0x11,0x0A, 0x1D,0x76,0x30,0x00, 50,0, 200,0, ...raster, 0x1F,0xF0,0x05,0x00, 0x1F,0xF0,0x03,0x00]);
+}
+const espera = ms => new Promise(r=>setTimeout(r, ms));
+let btDev = null;
+// en el PC: puerto Bluetooth (Web Serial). En el celular: Bluetooth LE.
+async function m220Imprimir(datos, copias, via){
+  if(via==="serie"){
+    const port = (await navigator.serial.getPorts())[0] || await navigator.serial.requestPort();
+    try{ await port.open({baudRate:115200}); }
+    catch(e){ await port.forget?.(); throw new Error("No se pudo abrir el puerto. Revisa que la impresora esté encendida y vuelve a escogerla."); }
+    const w = port.writable.getWriter();
+    try{ for(let n=0; n<copias; n++){ await w.write(datos); await espera(1500); } }
+    finally{ w.releaseLock(); await port.close(); }
+  } else {
+    btDev = btDev || await navigator.bluetooth.requestDevice({filters:[{namePrefix:"DIG-M220"},{namePrefix:"M220"},{services:[0xff00]}], optionalServices:[0xff00]});
+    try{
+      const ch = await (await (await btDev.gatt.connect()).getPrimaryService(0xff00)).getCharacteristic(0xff02);
+      for(let n=0; n<copias; n++){
+        for(let i=0; i<datos.length; i+=128){ await ch.writeValueWithoutResponse(datos.slice(i, i+128)); await espera(20); }
+        await espera(1500);
+      }
+    } catch(e){ btDev = null; throw e; }
+  }
+}
 const shortSize = t => { const g = gramsOf(t); return g ? (g>=1000 ? num(g/1000, g%1000?1:0)+" kg" : g+" g") : t; };
 function etiquetas(codigo, n){
   const e = D.E.find(x=>x.codigo===codigo); if(!e) return flash("No encontré ese empaque.");
-  let tam = "carta"; try{ const s = localStorage.getItem("alm-etq"); if(ETQ[s]) tam = s; }catch{}
+  let tam = "m220"; try{ const s = localStorage.getItem("alm-etq"); if(ETQ[s]) tam = s; }catch{}
   fk = null; $("#frm").oninput = null;
   $("#frm").innerHTML = `<h2>Etiquetas · ${esc(e.codigo)}</h2>
     <label for="et-n">Cuántas</label><input id="et-n" type="number" min="1" max="500" step="1" inputmode="numeric" value="${esc(n || e.unidades || 1)}">
     <label for="et-t">Tamaño</label><select id="et-t">${Object.entries(ETQ).map(([k,v])=>`<option value="${k}" ${k===tam?"selected":""}>${esc(v.l)}</option>`).join("")}</select>
+    <div id="et-via-box"><label for="et-via">Conexión</label><select id="et-via">
+      ${navigator.serial ? `<option value="serie">Puerto Bluetooth (computador)</option>` : ""}
+      ${navigator.bluetooth ? `<option value="ble" ${/Android|iPhone|iPad/.test(navigator.userAgent)?"selected":""}>Bluetooth LE (celular)</option>` : ""}</select></div>
     <div id="et-prev"></div>
-    <div class="foot"><button class="btn primary" type="button" id="et-ok">Imprimir</button><button class="btn ghost" type="button" id="fx">Cerrar</button></div>`;
-  const prev = () => { const k = $("#et-t").value; $("#et-prev").innerHTML = `<div class="etqs ${k}">${etqHTML(e)}</div>`; };
+    <div class="foot"><button class="btn primary" type="button" id="et-ok">Imprimir</button><button class="btn" type="button" id="et-img">Compartir imagen</button><button class="btn ghost" type="button" id="fx">Cerrar</button><span class="err" id="ferr"></span></div>`;
+  let lienzo = null;
+  const prev = async () => {
+    const k = $("#et-t").value, bt = k==="m220";
+    $("#et-via-box").hidden = !bt || !$("#et-via").options.length; $("#et-img").hidden = !bt;
+    if(!bt) return $("#et-prev").innerHTML = `<div class="etqs ${k}">${etqHTML(e)}</div>`;
+    await Promise.all(['30px "Young Serif"', "800 20px Figtree", "600 18px Figtree"].map(f=>document.fonts.load(f).catch(()=>{})));
+    lienzo = etqCanvas(e); lienzo.className = "etq-img"; $("#et-prev").replaceChildren(lienzo);
+  };
+  $("#et-img").onclick = ()=>lienzo.toBlob(async b=>{
+    const f = new File([b], e.codigo+".png", {type:"image/png"});
+    if(navigator.canShare?.({files:[f]})){ try{ await navigator.share({files:[f]}); }catch{} return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); URL.revokeObjectURL(a.href);
+  });
   $("#et-t").onchange = prev; prev();
   $("#fx").onclick = ()=>$("#dlg").close();
-  $("#et-ok").onclick = ()=>{
+  $("#et-ok").onclick = async ()=>{
     const k = $("#et-t").value, c = Math.max(1, Math.min(500, Math.round(+$("#et-n").value||1)));
     try{ localStorage.setItem("alm-etq", k); }catch{}
+    $("#ferr").textContent = "";
+    if(k==="m220"){
+      const via = $("#et-via").value, btn = $("#et-ok");
+      if(!via) return $("#ferr").textContent = "Este navegador no permite Bluetooth: usa «Compartir imagen».";
+      btn.disabled = true;
+      try{ await m220Imprimir(m220Datos(lienzo), c, via); flash(`${c} ${c===1?"etiqueta enviada":"etiquetas enviadas"} a la impresora.`); }
+      catch(err){ if(err.name!=="NotFoundError") $("#ferr").textContent = "No se pudo imprimir: " + err.message; }   // NotFoundError: cerraron el selector
+      finally{ btn.disabled = false; }
+      return;
+    }
     let box = $("#etq-print"); if(!box){ box = document.createElement("div"); box.id = "etq-print"; document.body.appendChild(box); }
     box.innerHTML = `<style>@media print{@page{${ETQ[k].page}}}</style><div class="etqs ${k}">${etqHTML(e).repeat(c)}</div>`;
     document.body.classList.add("print-etq");
