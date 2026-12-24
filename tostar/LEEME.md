@@ -61,3 +61,5 @@ de los dos pueden repetirse, porque Artisan lleva su propio contador.
 3. El teléfono muestra, solo para mirar, las lecturas, la curva, las proyecciones, el área bajo la curva y las alarmas (suena y vibra). No cambia el tueste ni guarda nada.
 
 Va por Supabase Realtime (broadcast), sin guardar datos. El PC solo emite mientras haya un teléfono mirando. Si se abre a mitad de un tueste, reconstruye la curva completa.
+
+El visor del teléfono se adapta a la pantalla: en **vertical** muestra las lecturas arriba y el gráfico ocupa el resto, sin bajar; en **horizontal** el gráfico va a la izquierda y las lecturas a la derecha. Muestra también el fuego y el aire que marca el PC y mantiene la pantalla encendida mientras lo miras.
