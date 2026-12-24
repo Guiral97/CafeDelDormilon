@@ -27,6 +27,7 @@ Todo se escribe en **espaÃ±ol de Colombia**: textos de la interfaz, comentario
 - `lotes_pergamino`, `trillas`, `empaques`: los crea `supabase/almacen.sql`. Los lotes se encadenan por **cÃ³digo**:
   `trillas.origen = [{codigo:"P-â€¦", kg}]` y `empaques.tandas = [{id:<uuid de tostiones>, g}]`.
   Las existencias **no se guardan**: se calculan en el navegador como lo que entrÃ³ menos lo que usÃ³ la etapa siguiente.
+- **Flujo de un pedido**: por tostar → tostado (al asignarle una tanda en Tuestes) → «Empacar» desde el pedido en `index.html` (crea el E- desde una tanda o usa bolsas libres) → entregado. El vínculo es `empaques.pedidos = [{id, n}]`; las bolsas sin pedido se registran en Almacén. Si esa columna no existe, «Empacar» solo cambia el estado.
 - La seguridad (RLS) permite leer y escribir solo a usuarios con sesiÃ³n iniciada. El tiempo real va por `supabase_realtime`.
 - La clave de `comun.js` y de `index.html` es la publicable. Nunca pongas aquÃ­ una clave de servicio.
 

@@ -115,6 +115,10 @@ const usedT = id => D.E.reduce((a,e)=>a+(e.tandas||[]).filter(o=>o.id===id).redu
 const availT = t => +t.tostado_g>0 ? +t.tostado_g - usedT(t.id) : null;   // null = falta pesar
 const sumO = (o, f) => (o||[]).reduce((a,x)=>a+(+x[f]||0),0);
 const factor = v => +v.excelso_kg>0 ? sumO(v.origen,"kg")/v.excelso_kg*70 : null;
+// bolsas ligadas a pedidos (las de pedidos anulados vuelven a quedar libres)
+const asignadas = e => (e.pedidos||[]).reduce((a,l)=>a+((D.O.find(o=>o.id===l.id)||{}).estado==="anulado" ? 0 : +l.n||0), 0);
+const paraTxt = e => { const q = (e.pedidos||[]).map(l=>D.O.find(o=>o.id===l.id)).filter(o=>o && o.estado!=="anulado").map(o=>o.cliente||"Para la tienda"), libre = Math.max(0, (+e.unidades||0) - asignadas(e));
+  return [...new Set(q), ...(libre ? [`${libre} ${libre===1?"libre":"libres"}`] : [])].join(", ") || "—"; };
 const tName = t => `Tanda #${t.lote ?? "?"}`;
 const tLabel = t => `${tName(t)} · ${dayLabel(t.fecha)}`;
 const isMaq = p => !!p && (p.tipo||"").toLowerCase()==="maquila";
@@ -221,11 +225,11 @@ const S = {
       ["Factor",x=>num(factor(x),1)],["Humedad",x=>x.humedad!=null?num(x.humedad,1)+" %":"—"],["Densidad",x=>x.densidad!=null?num(x.densidad,0)+" g/L":"—"]],
     avail:x=>[availV(x), kgs(availV(x))], used:x=>usedV(x.codigo)>0},
   E:{tb:"empaques", pre:"E", title:"Empaque", one:"empaque", nuevo:"Nuevo empaque",
-    desc:"El código de empaque va impreso en la bolsa. Con él rastreas cualquier bolsa hasta la finca.",
+    desc:"Los pedidos se empacan desde el pedido, en la app («Empacar»). Aquí registras las bolsas que dejas listas sin pedido. El código va impreso en la bolsa.",
     fields:[{k:"fecha",l:"Fecha",t:"date",req:1},{k:"tandas",l:"Tostado usado",t:"orig",src:"T",u:"g",f:"g"},{k:"presentacion",l:"Presentación",t:"select",o:SIZE_OPTS,req:1},{k:"molienda",l:"Molienda",t:"select",o:GRINDS},
       {k:"unidades",l:"Bolsas",t:"number",req:1},{k:"vence",l:"Consumir antes de",t:"date",h:"Vacío = 6 meses"},{k:"notas",l:"Notas",t:"area"}],
     cols:[["Fecha",x=>dayLabel(x.fecha)],["Tostado de",x=>(x.tandas||[]).map(o=>{ const t = D.T.find(y=>y.id===o.id); return t?`#${t.lote}`:"?"; }).join(", ")],
-      ["Bolsas",x=>`${x.unidades} × ${x.presentacion}`],["Molienda",x=>x.molienda||"—"],["Vence",x=>dayLabel(x.vence)]],
+      ["Bolsas",x=>`${x.unidades} × ${x.presentacion}`],["Molienda",x=>x.molienda||"—"],["Para",x=>paraTxt(x)],["Vence",x=>dayLabel(x.vence)]],
     avail:null, used:()=>false}
 };
 function vStage(k){
@@ -307,6 +311,7 @@ $("#frm").onsubmit = async e=>{
     for(const o of list){ if(tot[o.id] > o.a + 0.0001) return err.textContent = `No alcanza: ese lote tiene ${num(o.a, of.u==="kg"?1:0)} ${of.u} disponibles`; }
     row[of.k] = list.map(o=> of.src==="P" ? {codigo:o.id, kg:o.q} : {id:o.id, g:Math.round(o.q)});
   }
+  if(fk==="E" && fx && Math.round(row.unidades||0) < asignadas(fx)) return err.textContent = `Ya hay ${asignadas(fx)} bolsas de este empaque en pedidos`;
   if(fk==="E"){ row.unidades = Math.round(row.unidades||0); if(!row.vence){ const d = parseDay(row.fecha) || new Date(); d.setMonth(d.getMonth()+6); row.vence = ymd(d); } }
   if(fx && s.avail){ const used = fk==="P" ? usedP(fx.codigo) : usedV(fx.codigo)/1000; const tot = fk==="P" ? row.kg : row.excelso_kg;
     if(tot < used - 0.0001) return err.textContent = `Ya se usaron ${num(used,2)} kg de este lote en la etapa siguiente`; }
@@ -393,9 +398,11 @@ function down(n, seen=new Set()){
   let kids = [];
   if(n.k==="P") kids = D.V.filter(v=>(v.origen||[]).some(o=>o.codigo===n.x.codigo)).map(v=>({...down({k:"V", x:v}, seen), q:`${num((v.origen.find(o=>o.codigo===n.x.codigo)||{}).kg,1)} kg`}));
   if(n.k==="V") kids = liveT().filter(t=>t.lote_verde===n.x.codigo).map(t=>({...down({k:"T", x:t}, seen), q:`${num(t.verde_g,0)} g`}));
+  if(n.k==="E") kids = (n.x.pedidos||[]).map(l=>{ const o = D.O.find(y=>y.id===l.id); return o ? {k:"O", x:o, kids:[], q:`${l.n} ${+l.n===1?"bolsa":"bolsas"}`} : null; }).filter(Boolean);
   if(n.k==="T"){
-    kids = D.E.filter(e=>(e.tandas||[]).some(o=>o.id===n.x.id)).map(e=>({k:"E", x:e, kids:[], q:`${num((e.tandas.find(o=>o.id===n.x.id)||{}).g,0)} g`}));
-    (n.x.pedidos||[]).forEach(id=>{ const o = D.O.find(y=>y.id===id); if(o) kids.push({k:"O", x:o, kids:[]}); });
+    kids = D.E.filter(e=>(e.tandas||[]).some(o=>o.id===n.x.id)).map(e=>({...down({k:"E", x:e}, seen), q:`${num((e.tandas.find(o=>o.id===n.x.id)||{}).g,0)} g`}));
+    const ya = new Set(kids.flatMap(k=>k.kids.map(c=>c.x.id)));   // pedidos ya mostrados bajo su empaque
+    (n.x.pedidos||[]).forEach(id=>{ const o = D.O.find(y=>y.id===id); if(o && !ya.has(id)) kids.push({k:"O", x:o, kids:[]}); });
   }
   return {...n, kids};
 }
@@ -526,7 +533,9 @@ function vMaquila(v){
   };
 }
 /* ---------- qué tostar hoy: de los pedidos por tostar a las tandas, con el verde que tienes ---------- */
-const gDe = o => (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(gramsOf(i.tam)||0),0);
+const gDe = o => { const pedido = (o.items||[]).reduce((a,i)=>a+(+i.cant||0)*(gramsOf(i.tam)||0),0);   // menos lo que ya tiene bolsas asignadas
+  const listo = D.E.reduce((a,e)=>a+(e.pedidos||[]).filter(l=>l.id===o.id).reduce((b,l)=>b+(+l.n||0)*(gramsOf(e.presentacion)||0),0),0);
+  return Math.max(0, pedido - listo); };
 function planHoy(){
   const pend = D.O.filter(o=>o.estado==="nuevo").slice().sort((a,b)=>(a.fecha||"9999").localeCompare(b.fecha||"9999"));
   const demanda = pend.reduce((a,o)=>a+gDe(o),0);

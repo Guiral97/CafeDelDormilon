@@ -286,6 +286,14 @@ textarea{min-height:76px;resize:vertical}
 .pick span{flex:1;min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
 .pick small{color:var(--muted);font-weight:600;font-size:.82rem}
 .pick:has(input:checked){border-color:var(--r3)}
+.lote{align-self:flex-start;border:1.5px solid var(--line);background:var(--field);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer;text-align:left}
+.lote.warn{border-color:var(--ember);color:var(--ember)}
+.hint{margin:-6px 0 0;font-size:.8rem}
+.eline{margin-bottom:12px}
+.erow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.erow>span{display:flex;flex-direction:column}
+.erow select{flex:1;min-width:0}
+.erow input.eq{width:76px;flex:none}
 .fit{font-size:.88rem;font-weight:700;color:var(--muted);margin:8px 0 0}
 .fit:empty{display:none}
 .fit.over{color:var(--ember)}
@@ -632,6 +640,29 @@ textarea{min-height:76px;resize:vertical}
     </div>
   </form>
 </dialog>
+<dialog id="edlg">
+  <form id="eform" method="dialog">
+    <div class="dhead">
+      <h2 id="etitle">Empacar</h2>
+      <button type="button" class="btn icon ghost" id="ecancel" aria-label="Cancelar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="dbody">
+      <div id="e-links"></div>
+      <section class="sec">
+        <h3>Por empacar</h3>
+        <div id="e-lineas"></div>
+        <p class="err" id="eerr"></p>
+        <button type="button" class="btn ghost" id="e-sinlote">Marcar empacado sin lote</button>
+      </section>
+    </div>
+    <div class="formfoot">
+      <div class="ftot"></div>
+      <button type="submit" class="btn primary" id="e-save">Guardar empaque</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="pdlg">
   <form id="pform" method="dialog">
     <div class="dhead">
@@ -679,8 +710,8 @@ textarea{min-height:76px;resize:vertical}
 
 <script>
 const STAGES = [
-  {k:"nuevo",    label:"Por tostar",          next:"Marcar tostado"},
-  {k:"tostando", label:"Tostado, por empacar", next:"Marcar empacado"},
+  {k:"nuevo",    label:"Por tostar",          next:"Marcar tostado", hint:"Cambia solo al asignarle una tanda en Tuestes"},
+  {k:"tostando", label:"Tostado, por empacar", next:"Empacar", hint:"Al empacar se crea el lote y se descuenta el tostado"},
   {k:"listo",    label:"Listo para entregar", next:"Marcar entregado"},
   {k:"entregado",label:"Entregado",           next:null}
 ];
@@ -877,7 +908,7 @@ function subscribe(){
 let started = false;
 function showApp(on){
   $("#login").hidden = on; $("#app").hidden = !on; $("#nav").hidden = !on; $("#nuevo").hidden = !on || view==="met";
-  if(on && !started){ started = true; loadAll(); subscribe(); loadAcc(); subscribeAcc(); loadTost(); loadCombos(); }
+  if(on && !started){ started = true; loadAll(); subscribe(); loadAcc(); subscribeAcc(); loadTost(); loadCombos(); loadEmps(); }
 }
 sb.auth.getSession().then(({data}) => { me = data.session?.user?.email || null; showApp(!!data.session); });
 sb.auth.onAuthStateChange((ev, session) => {
@@ -905,7 +936,7 @@ const names = os => { const n = [...new Set(os.map(o=>o.cliente||"Para la tienda
 const plural = (n, a, b) => `${n} ${n===1?a:b}`;
 function todoCount(){
   const all = [...orders, ...accs];
-  return (orders.some(o=>o.estado==="nuevo")?1:0) + (tPending().length?1:0) + new Set(accs.filter(o=>o.estado==="por_pedir").flatMap(o=>(o.items||[]).map(i=>i.prov||""))).size
+  return (orders.some(o=>o.estado==="nuevo")?1:0) + (orders.some(o=>o.estado==="tostando")?1:0) + (tPending().length?1:0) + new Set(accs.filter(o=>o.estado==="por_pedir").flatMap(o=>(o.items||[]).map(i=>i.prov||""))).size
     + (all.some(o=>isOpen(o) && o.fecha===today())?1:0) + (all.some(o=>isOpen(o) && o.fecha && o.fecha<today())?1:0);
 }
 function supplierText(prov, its){
@@ -929,9 +960,13 @@ function renderHoy(){
   if(late.length) T.push(task("late-ic", `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
     `${plural(late.length,"pedido atrasado","pedidos atrasados")}`, esc(names(late)), go(late.some(o=>o._t==="cafe")?"cafe":"acc","activos")));
 
+  const emp = orders.filter(o=>o.estado==="tostando");
+  if(emp.length) T.push(task("box-ic", `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg>`,
+    `Empacar ${plural(emp.length,"pedido","pedidos")}`, esc(names(emp)), go("cafe","activos")));
+
   const pend = orders.filter(o=>o.estado==="nuevo");
   if(pend.length){
-    const g = pend.reduce((a,o)=>a+grams(o),0), verde = g/(1-lossNow()), tandas = Math.ceil(verde/1000/batchKg());
+    const g = pend.reduce((a,o)=>a+gramsFaltan(o),0), verde = g/(1-lossNow()), tandas = Math.ceil(verde/1000/batchKg());
     T.push(task("roast-ic", `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3c3 3 4 6 1 9s-2 6 1 9"/><path d="M7 7c2 2 2 4 0 6s-1 4 1 6"/></svg>`,
       `Tostar ${kg(g)} kg`, `${plural(pend.length,"pedido","pedidos")} · ${plural(tandas,"tanda","tandas")} · ${kg(verde)} kg de verde`, go("cafe","tostar")));
   }
@@ -1015,7 +1050,7 @@ function fillLists(){
 function renderCafe(){
   $("#st-k1").textContent = "Por tostar"; $("#st-k2").textContent = "Te deben";
   const pend = orders.filter(o=>o.estado==="nuevo");
-  const g = pend.reduce((a,o)=>a+grams(o),0);
+  const g = pend.reduce((a,o)=>a+gramsFaltan(o),0);
   const verde = g/(1-lossNow());
   const tandas = Math.ceil(verde/1000/batchKg());
   const porCobrar = orders.filter(o=>!o.pagado && o.estado!=="anulado");
@@ -1326,8 +1361,11 @@ function card(o){
     ${o.notas?`<p class="note">${ICON_NOTE}${esc(o.notas)}</p>`:""}
     <div class="roast" aria-hidden="true">${STAGES.map((s,i)=>`<span class="${i<=si?"on":""}"></span>`).join("")}</div>
     <div class="stage"><span>${st.label}</span><span class="paso">Paso ${si+1} de ${STAGES.length}</span></div>
+    ${st.hint?`<p class="meta hint">${st.hint}</p>`:""}
+    ${loteHTML(o)}
     <div class="actions">
       ${st.next?`<button class="btn primary grow" onclick="advance('${o.id}')">${st.next}</button>`:""}
+      ${o.estado==="nuevo" && empReady && hayBolsas(o)?`<button class="btn" onclick="openEmp('${o.id}')">Usar bolsas listas</button>`:""}
       ${!o.pagado?`<button class="btn ${st.next?"":"grow"}" onclick="openPay('cafe','${o.id}')">Cobrar</button>`:""}
       <span class="icons">
         ${remindBtn(o, "cafe", o.cliente) || (wa?`<a class="btn icon wa" href="${wa}" target="_blank" rel="noopener" aria-label="Escribir a ${esc(o.cliente)} por WhatsApp" title="WhatsApp">${ICON_WA}</a>`:"")}
@@ -1356,9 +1394,154 @@ function restore(id){
 }
 function advance(id){
   const o = orders.find(x=>x.id===id); if(!o) return;
+  if(o.estado==="tostando" && empReady) return openEmp(id);   // empacar = elegir el lote, no solo cambiar el estado
   const i = STAGES.findIndex(s=>s.k===o.estado);
   if(i<STAGES.length-1) persist({...o, estado:STAGES[i+1].k});
 }
+
+/* ---------- empaque desde el pedido: cada bolsa queda ligada a su lote E-… ----------
+   El vínculo vive en empaques.pedidos = [{id, n}]; las bolsas sin pedido quedan libres para después. */
+let emps = [], empReady = false, empChannel = null;
+async function loadEmps(){
+  const {data, error} = await sb.from("empaques").select("id,codigo,fecha,presentacion,molienda,unidades,tandas,pedidos").order("fecha",{ascending:false}).limit(1000);
+  if(error){ empReady = false; return false; }   // falta correr supabase/almacen.sql: se marca como antes, sin lote
+  emps = data; empReady = true; render();
+  if(!empChannel) empChannel = sb.channel("empaques-live").on("postgres_changes", {event:"*", schema:"public", table:"empaques"}, ()=>loadEmps()).subscribe();
+  return true;
+}
+const tamNorm = t => LEGACY[t] || t;
+const linksOf = o => emps.flatMap(e=>(e.pedidos||[]).filter(l=>l.id===o.id).map(l=>({e, n:+l.n||0})));
+const libres = e => Math.max(0, (+e.unidades||0) - (e.pedidos||[]).reduce((a,l)=>a+(orders.some(o=>o.id===l.id && o.estado==="anulado") ? 0 : +l.n||0), 0));
+const sirve = (e, l) => tamNorm(e.presentacion)===l.tam && (!e.molienda || !l.mol || e.molienda===l.mol);
+// líneas del pedido (presentación + molienda) con las bolsas que aún faltan
+function lineas(o){
+  const m = new Map();
+  (o.items||[]).forEach(i=>{ const tam = tamNorm(i.tam), mol = i.mol||"", k = tam+"|"+mol;
+    (m.get(k) || m.set(k,{tam, mol, cant:0}).get(k)).cant += +i.cant||0; });
+  const links = linksOf(o).map(x=>({...x}));
+  return [...m.values()].map(l=>{ let falta = l.cant;
+    links.forEach(x=>{ if(falta>0 && x.n>0 && sirve(x.e, l)){ const c = Math.min(falta, x.n); falta -= c; x.n -= c; } });
+    return {...l, falta}; });
+}
+const gramsFaltan = o => lineas(o).reduce((a,l)=>a+l.falta*gramsOf(l.tam),0);
+const hayBolsas = o => lineas(o).some(l=>l.falta>0 && emps.some(e=>libres(e)>0 && sirve(e,l)));
+
+function loteHTML(o){
+  if(!empReady) return "";
+  const cods = [...new Set(linksOf(o).map(x=>x.e.codigo))];
+  const falta = lineas(o).reduce((a,l)=>a+l.falta,0);
+  if(cods.length) return `<button type="button" class="lote" onclick="openEmp('${o.id}')">Lote ${esc(cods.join(" · "))}${falta && o.estado!=="entregado" ? ` · faltan ${falta} ${falta===1?"bolsa":"bolsas"}` : ""}</button>`;
+  return o.estado==="listo" ? `<button type="button" class="lote warn" onclick="openEmp('${o.id}')">Sin lote · asignar</button>` : "";
+}
+
+let eCtx = null;
+const nextEmpCode = (fecha, existing) => { const p = `E-${fecha.slice(2,4)}${fecha.slice(5,7)}-`;
+  const m = existing.reduce((a,c)=>c && c.startsWith(p) ? Math.max(a, parseInt(c.slice(p.length))||0) : a, 0);
+  return p + String(m+1).padStart(2,"0"); };
+// tostado de maquila (café de un cliente): no se usa para pedidos propios
+async function tandasMaquila(){
+  const [p, v, t] = await Promise.all([sb.from("lotes_pergamino").select("*"), sb.from("trillas").select("codigo,origen"),
+    sb.from("tostiones").select("id,lote_verde").not("lote_verde","is",null)]);
+  const pm = new Set((p.data||[]).filter(x=>(x.tipo||"")==="maquila").map(x=>x.codigo));
+  const vm = new Set((v.data||[]).filter(x=>(x.origen||[]).some(o=>pm.has(o.codigo))).map(x=>x.codigo));
+  return new Set((t.data||[]).filter(x=>vm.has(x.lote_verde)).map(x=>x.id));
+}
+const usadoT = id => emps.reduce((a,e)=>a+(e.tandas||[]).filter(x=>x.id===id).reduce((b,x)=>b+(+x.g||0),0),0);
+
+async function openEmp(id){
+  const o = orders.find(x=>x.id===id); if(!o) return;
+  if(!(await loadEmps())) return flash("Falta correr supabase/almacen.sql en Supabase para empacar con lote.");
+  const maq = await tandasMaquila();
+  eCtx = {id, maq};
+  drawEmp(); $("#edlg").showModal();
+}
+function drawEmp(){
+  const o = orders.find(x=>x.id===eCtx.id); if(!o) return $("#edlg").close();
+  const ls = lineas(o), pend = ls.filter(l=>l.falta>0), links = linksOf(o);
+  const tandas = tosts.filter(t=>t.estado!=="descartada" && +t.tostado_g>0 && !eCtx.maq.has(t.id))
+    .map(t=>({t, g: +t.tostado_g - usadoT(t.id)})).filter(x=>x.g>0);
+  $("#etitle").textContent = `Empacar · ${o.cliente||"Para la tienda"}`;
+  $("#e-links").innerHTML = links.length ? `<section class="sec"><h3>Ya empacado</h3>${links.map(x=>`<div class="erow"><span><b>${esc(x.e.codigo)}</b><small class="meta">${x.n} × ${esc(shortTam(x.e.presentacion))}${x.e.molienda?" · "+esc(x.e.molienda):""}</small></span><button type="button" class="btn" data-quitar="${x.e.id}">Quitar</button></div>`).join("")}</section>` : "";
+  $("#e-lineas").innerHTML = pend.length ? pend.map((l,i)=>{
+    const size = gramsOf(l.tam);
+    const bolsas = emps.filter(e=>libres(e)>0 && sirve(e,l));
+    const ts = tandas.filter(x=>x.g>=size).sort((a,b)=>((b.t.pedidos||[]).includes(o.id)?1:0) - ((a.t.pedidos||[]).includes(o.id)?1:0));
+    const def = bolsas.length ? "E:"+bolsas[bolsas.length-1].id : ts.length ? "T:"+ts[0].t.id : "";
+    const opt = (v, txt, max) => `<option value="${v}" data-max="${max}" ${v===def?"selected":""}>${esc(txt)}</option>`;
+    return `<div class="eline" data-i="${i}">
+      <label>${l.falta} × ${esc(shortTam(l.tam))}${l.mol?" · "+esc(l.mol):""}</label>
+      <div class="erow"><select class="esrc" aria-label="De dónde sale">${opt("", "Todavía no", 0)}
+        ${bolsas.length?`<optgroup label="Bolsas ya empacadas">${bolsas.map(e=>opt("E:"+e.id, `${e.codigo} · ${libres(e)} ${libres(e)===1?"libre":"libres"}`, libres(e))).join("")}</optgroup>`:""}
+        ${ts.length?`<optgroup label="Empacar ahora desde una tanda">${ts.map(x=>opt("T:"+x.t.id, `Tanda #${x.t.lote} · ${tDay(x.t)} · quedan ${fmtG(x.g)}`, Math.floor(x.g/size))).join("")}</optgroup>`:""}
+      </select><input class="eq" type="number" min="1" step="1" inputmode="numeric" aria-label="Cuántas bolsas"></div>
+      ${!bolsas.length && !ts.length ? `<p class="meta">No hay bolsas libres ni tostado pesado que alcance. Anota el peso de la tanda en Tuestes.</p>` : ""}
+    </div>`; }).join("") : `<p class="meta">Todas las bolsas de este pedido tienen lote.</p>`;
+  eCtx.pend = pend;
+  document.querySelectorAll("#e-lineas .eline").forEach(r=>{
+    const sel = r.querySelector("select"), q = r.querySelector("input");
+    const set = () => { const max = +(sel.selectedOptions[0]?.dataset.max||0); q.disabled = !sel.value; q.value = sel.value ? Math.min(eCtx.pend[+r.dataset.i].falta, max) : ""; };
+    sel.onchange = set; set();
+  });
+  $("#e-save").hidden = !pend.length;
+  $("#e-sinlote").hidden = !pend.length || (o.estado!=="nuevo" && o.estado!=="tostando");
+  $("#eerr").textContent = "";
+}
+// deja el pedido en el paso que le corresponde según lo empacado
+function pasoTrasEmpaque(id, deTanda){
+  const o = orders.find(x=>x.id===id); if(!o || o.estado==="entregado" || o.estado==="anulado") return;
+  const completo = lineas(o).every(l=>l.falta===0);
+  const estado = completo ? "listo" : o.estado==="listo" ? "tostando" : (deTanda && o.estado==="nuevo") ? "tostando" : o.estado;
+  if(estado!==o.estado) persist({...o, estado});
+}
+async function saveEmp(){
+  const o = orders.find(x=>x.id===eCtx.id), err = $("#eerr"); err.textContent = "";
+  const picks = [...document.querySelectorAll("#e-lineas .eline")].map(r=>({l:eCtx.pend[+r.dataset.i], src:r.querySelector("select").value, n:Math.round(+r.querySelector("input").value||0)})).filter(p=>p.src);
+  if(!picks.length) return err.textContent = "Elige de dónde sale al menos una línea.";
+  if(picks.some(p=>p.n<1 || p.n>p.l.falta)) return err.textContent = "Revisa la cantidad de bolsas.";
+  const btn = $("#e-save"); btn.disabled = true;
+  try{
+    if(!(await loadEmps())) return err.textContent = "No se pudo leer el almacén.";   // lo más reciente, por si empacaron en otro equipo
+    const usoG = {}, usoE = {};
+    for(const p of picks){ const ref = p.src.slice(2);
+      if(p.src[0]==="E"){ const e = emps.find(x=>x.id===ref); usoE[ref] = (usoE[ref]||0) + p.n;
+        if(!e || usoE[ref] > libres(e)) return err.textContent = "Ya no quedan tantas bolsas de ese lote."; }
+      else { const t = tosts.find(x=>x.id===ref); usoG[ref] = (usoG[ref]||0) + p.n*gramsOf(p.l.tam);
+        if(!t || usoG[ref] > +t.tostado_g - usadoT(ref)) return err.textContent = `La tanda #${t?.lote} no tiene tanto café: empaca menos bolsas de ahí.`; } }
+    const hoy = today(), vence = new Date(); vence.setMonth(vence.getMonth()+6);
+    const codes = emps.map(e=>e.codigo), nuevos = [];
+    for(const p of picks.filter(p=>p.src[0]==="T")){
+      const codigo = nextEmpCode(hoy, codes); codes.push(codigo);
+      const row = {id:uid(), codigo, fecha:hoy, tandas:[{id:p.src.slice(2), g:p.n*gramsOf(p.l.tam)}], presentacion:p.l.tam, molienda:p.l.mol, unidades:p.n, vence:ymd(vence), notas:"", pedidos:[{id:o.id, n:p.n}], ultimo_cambio_por:me};
+      const {error} = await sb.from("empaques").insert(row);
+      if(error) return err.textContent = "No se pudo guardar: " + error.message;
+      nuevos.push(codigo);
+    }
+    for(const [ref, n] of Object.entries(usoE)){
+      const e = emps.find(x=>x.id===ref), prev = (e.pedidos||[]).find(l=>l.id===o.id);
+      const pedidos = [...(e.pedidos||[]).filter(l=>l.id!==o.id), {id:o.id, n:n+(+prev?.n||0)}];
+      const {error} = await sb.from("empaques").update({pedidos, ultimo_cambio_por:me}).eq("id", ref);
+      if(error) return err.textContent = "No se pudo guardar: " + error.message;
+    }
+    await loadEmps();
+    pasoTrasEmpaque(o.id, nuevos.length>0);
+    $("#edlg").close();
+    flash(nuevos.length ? `Empacado: escribe ${nuevos.join(" y ")} en las bolsas.` : "Bolsas asignadas al pedido.");
+  } finally { btn.disabled = false; }
+}
+$("#eform").addEventListener("submit", e=>{ e.preventDefault(); saveEmp(); });
+$("#ecancel").addEventListener("click", ()=>$("#edlg").close());
+$("#e-sinlote").addEventListener("click", ()=>{
+  const o = orders.find(x=>x.id===eCtx.id);
+  if(o && confirm("El pedido queda listo para entregar pero sin lote: no se podrá rastrear ni descuenta café tostado. ¿Seguir?")){ persist({...o, estado:"listo"}); $("#edlg").close(); }
+});
+$("#e-links").addEventListener("click", async e=>{
+  const b = e.target.closest("[data-quitar]"); if(!b) return;
+  const em = emps.find(x=>x.id===b.dataset.quitar); if(!em) return;
+  if(!confirm(`¿Quitar ${em.codigo} de este pedido? Las bolsas quedan libres; si no se llegaron a empacar, borra el ${em.codigo} en el Almacén.`)) return;
+  const {error} = await sb.from("empaques").update({pedidos:(em.pedidos||[]).filter(l=>l.id!==eCtx.id), ultimo_cambio_por:me}).eq("id", em.id);
+  if(error) return $("#eerr").textContent = "No se pudo quitar: " + error.message;
+  await loadEmps(); pasoTrasEmpaque(eCtx.id, false); drawEmp();
+});
 
 /* ---------- cobrar: pago completo o abono (sirve para café y accesorios) ---------- */
 let payCtx = null;

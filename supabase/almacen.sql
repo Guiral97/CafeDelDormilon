@@ -102,3 +102,7 @@ end $$;
 -- tipo: 'compra' (café nuestro) o 'maquila' (café de un cliente); cliente: a quién pertenece
 alter table public.lotes_pergamino add column if not exists tipo    text not null default 'compra';
 alter table public.lotes_pergamino add column if not exists cliente text not null default '';
+
+-- ---------- empaque ligado a pedidos ----------
+-- pedidos: a quién van las bolsas [{"id":"<uuid de pedidos>","n":2}]; las que no estén aquí quedan libres
+alter table public.empaques add column if not exists pedidos jsonb not null default '[]';
