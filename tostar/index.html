@@ -66,7 +66,9 @@ body{background:var(--bg)}
   .espejo .reads .rd:nth-child(3){order:4}
   .espejo .reads .rd.ctl{order:5}
   .espejo .reads .rd.ctl small{display:none}
-  .espejo .reads .rd.eta{order:6;grid-column:1/-1}
+  .espejo .reads .rd.eta{order:6;grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"k s" "b s";column-gap:12px;align-items:center}
+  .espejo .reads .rd.eta .k{grid-area:k}.espejo .reads .rd.eta b{grid-area:b}
+  .espejo .reads .rd.eta small{grid-area:s;text-align:right;white-space:normal;overflow:visible;font-size:.74rem}
   .espejo .reads .rd:nth-child(6){display:none}
   .espejo .phases{margin-top:6px}
   .espejo .ph{padding:3px 8px;font-size:.74rem;border-radius:8px;white-space:nowrap}
