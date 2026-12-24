@@ -4,6 +4,7 @@
     {id:"o1", cliente:"Doña Marta", fecha:"2026-12-14", estado:"nuevo", items:[{cant:2,tam:"Libra (500 g)",prod:"Café"}], creado:"2026-12-10"}],
     tostiones:[{id:"t-art-30", lote:30, titulo:"San Luis", fecha:"2026-12-10", tostado_en:"2026-12-10T15:00:00Z", verde_g:2000, tostado_g:1680, origen:"MEDINA", estado:"completa", pedidos:["o1"], fuente:"artisan",
       curva:{u:"C", t:[0,60,120,180,240,300,360,420,480,540,600], bt:[200,105,120,140,155,168,180,190,198,205,212], et:[230,200,205,212,218,222,226,230,233,236,238], ev:{tp:70,dry:270,fcs:480,drop:600}}}]};
+  DB.opiniones = DB.opiniones || [];
   const save = () => localStorage.setItem("mockdb", JSON.stringify(DB));
   window.__DB = DB; window.__log = [];
   function Q(t){ this.t = t; this.f = []; this.op = "select"; this.cols = "*"; this.lim = null; this.ord = null; this.single = false; }
@@ -39,6 +40,11 @@
     from: t => new Q(t),
     // imita la función lote_publico de supabase/publico.sql
     rpc: async (fn, a) => {
+      if(fn==="opinar"){   // como supabase/opiniones.sql
+        if(!DB.empaques.some(x=>x.codigo===a.p_codigo)) return {data:false, error:null};
+        DB.opiniones.push({id:"op"+Date.now(), codigo:a.p_codigo, estrellas:a.p_estrellas, metodo:a.p_metodo, comentario:a.p_comentario.trim(), creado:new Date().toISOString()}); save();
+        return {data:true, error:null};
+      }
       if(fn!=="lote_publico") return {data:null, error:{message:"function does not exist"}};
       const e = DB.empaques.find(x=>x.codigo===a.p_codigo); if(!e) return {data:null, error:null};
       const t = (e.tandas||[]).map(o=>DB.tostiones.find(x=>x.id===o.id)).filter(Boolean);

@@ -132,6 +132,11 @@ ul.al li:last-child{border:0}
 {
 const D = {P:[], V:[], T:[], E:[], O:[]};
 let ok = {P:false, V:false, E:false}, missing = false;
+let opiniones = [], sinOpiniones = false;   // sinOpiniones: falta correr supabase/opiniones.sql
+async function loadOpiniones(){
+  const {data, error} = await sb.from("opiniones").select("*").order("creado",{ascending:false}).limit(500);
+  sinOpiniones = !!error; opiniones = data || []; render();
+}
 const GRINDS = ["Grano","Molido fino","Molido medio","Molido grueso"];
 
 /* ---------- existencias ---------- */
@@ -158,6 +163,18 @@ const pName = c => { const p = D.P.find(x=>x.codigo===c); return p ? [isMaq(p) ?
 const vName = c => { const v = D.V.find(x=>x.codigo===c); return v ? [...new Set((v.origen||[]).map(o=>pName(o.codigo)).filter(Boolean))].join(", ") : ""; };
 const kgs = (g, d=1) => num(g/1000, d) + " kg";
 
+/* ---------- frescura de las bolsas libres: cuáles vender primero ---------- */
+const tostadoDe = e => (e.tandas||[]).map(o=>(D.T.find(t=>t.id===o.id)||{}).fecha).filter(Boolean).sort()[0];
+// bolsas sin pedido a las que les queda una semana o menos en su punto (o ya salieron); las vencidas tienen su propio aviso
+function porVender(){
+  return D.E.map(e=>{
+    const libres = (+e.unidades||0) - asignadas(e), f = tostadoDe(e);
+    if(libres <= 0 || !f || (e.vence && daysFrom(e.vence) < 0)) return null;
+    const v = VENTANAS[/molido/i.test(e.molienda||"") ? "molido" : "grano"], dias = -daysFrom(f), quedan = v.punto - dias;
+    return quedan <= 7 ? {e, libres, dias, quedan} : null;
+  }).filter(Boolean).sort((a,b)=>a.quedan-b.quedan);
+}
+
 /* ---------- carga y tiempo real ---------- */
 async function load(k){
   const q = {
@@ -181,10 +198,11 @@ function live(){
     let tm = null;
     sb.channel("alm-"+tb).on("postgres_changes",{event:"*",schema:"public",table:tb},()=>{ clearTimeout(tm); tm = setTimeout(()=>load(k), 400); }).subscribe();
   });
+  sb.channel("alm-opiniones").on("postgres_changes",{event:"*",schema:"public",table:"opiniones"},()=>loadOpiniones()).subscribe();
 }
 
 /* ---------- vistas ---------- */
-const TABS = [["existencias","Existencias"],["hoy","Qué tostar hoy"],["pergamino","Pergamino"],["trilla","Trilla"],["tuestes","Tuestes"],["empaque","Empaque"],["merma","Merma"],["maquila","Maquila"],["rastrear","Rastrear lote"]];
+const TABS = [["existencias","Existencias"],["hoy","Qué tostar hoy"],["pergamino","Pergamino"],["trilla","Trilla"],["tuestes","Tuestes"],["empaque","Empaque"],["merma","Merma"],["maquila","Maquila"],["opiniones","Opiniones"],["rastrear","Rastrear lote"]];
 const route = () => { const h = location.hash.slice(1); return TABS.some(t=>t[0]===h) ? h : "existencias"; };
 let q = "";
 function render(){
@@ -200,7 +218,7 @@ function render(){
     ["empaque","Bolsas", num(bolsas,0), "empacadas este mes"]
   ].map(([h,k,v,s])=>`<a class="st" href="#${h}"><span class="k">${k}</span><b>${v}</b><small>${s}</small></a>`).join("");
   const v = $("#view");
-  ({existencias:vExist, hoy:vHoy, pergamino:()=>vStage("P"), trilla:()=>vStage("V"), tuestes:vTuestes, empaque:()=>vStage("E"), merma:vMerma, maquila:vMaquila, rastrear:vTrace}[r])(v);
+  ({existencias:vExist, hoy:vHoy, pergamino:()=>vStage("P"), trilla:()=>vStage("V"), tuestes:vTuestes, empaque:()=>vStage("E"), merma:vMerma, maquila:vMaquila, opiniones:vOpiniones, rastrear:vTrace}[r])(v);
   if(missing) v.insertAdjacentHTML("afterbegin", `<div class="card" style="border-color:var(--ember);margin-bottom:14px"><b>Falta preparar la base de datos.</b> Corre <code>supabase/almacen.sql</code> en Supabase → SQL Editor para poder registrar lotes. Mientras tanto ves los tuestes, pero no se pueden asignar a lotes.</div>`);
 }
 addEventListener("hashchange", render);
@@ -209,6 +227,8 @@ function vExist(v){
   const vs = D.V.filter(x=>availV(x) > 50), maxV = Math.max(1, ...vs.map(availV));
   const ts = liveT().filter(t=>availT(t) > 30), maxT = Math.max(1, ...ts.map(availT));
   const al = [];
+  porVender().forEach(({e, libres, dias, quedan})=>al.push([`<b>Vende primero ${esc(e.codigo)}</b>: ${libres} ${libres===1?"bolsa libre":"bolsas libres"} con ${dias} días de tostado, ${quedan>0 ? `le${libres===1?"":"s"} ${quedan===1?"queda 1 día":`quedan ${quedan} días`} en su punto` : quedan===0 ? "hoy es su último día en su punto" : "ya pasó su punto"}`, `<a class="btn small" href="#empaque">Ver</a>`]));
+  opiniones.filter(o=>o.estrellas<=2 && daysFrom(ymd(new Date(o.creado))) >= -30).forEach(o=>al.push([`Opinión de ${o.estrellas} ★ sobre <b>${esc(o.codigo)}</b>`, `<a class="btn small" href="#opiniones">Leer</a>`]));
   const ph = planHoy(); if(ph.pend.length && ph.neto > 0) al.push([`Hoy hay <b>${ph.tandas}</b> ${ph.tandas===1?"tanda":"tandas"} por tostar para ${ph.pend.length} ${ph.pend.length===1?"pedido":"pedidos"}`, `<a class="btn small" href="#hoy">Ver plan</a>`]);
   const sinLote = liveT().filter(t=>!t.lote_verde && (t.fecha||"") >= ymd(new Date(Date.now()-30*864e5)));
   if(sinLote.length && !missing) al.push([`<b>${sinLote.length}</b> ${sinLote.length===1?"tanda reciente no dice":"tandas recientes no dicen"} de qué lote verde salieron`, `<a class="btn small" href="#tuestes">Asignar</a>`]);
@@ -233,6 +253,21 @@ function vExist(v){
     ${mqk.length ? `<div class="card"><h3>Café de clientes (maquila)</h3><p class="meta">No cuenta en tus existencias: es de ellos.</p><ul class="al">${mqk.map(c=>`<li><span><b>${esc(c)}</b> · ${num(mq[c].p,1)} kg pergamino · ${num(mq[c].v,1)} kg verde · ${num(mq[c].t,2)} kg tostado</span></li>`).join("")}</ul></div>` : ""}
     <div class="card"><h3>Para revisar</h3>${al.length ? `<ul class="al">${al.slice(0,12).map(([a,b])=>`<li><span>${a}</span>${b}</li>`).join("")}</ul>` : `<p class="meta">Nada pendiente.</p>`}</div>
   </div>`;
+}
+
+/* ---------- opiniones de los clientes (llegan desde la página del lote) ---------- */
+const METODO = {filtrado:"Filtrado", prensa:"Prensa francesa", moka:"Moka", espresso:"Espresso", frio:"Cold brew"};
+function vOpiniones(v){
+  const head = `<div class="head"><div><h2>Opiniones</h2><p>Lo que califican los clientes al escanear el QR de la bolsa. Son anónimas.</p></div></div>`;
+  if(sinOpiniones) return v.innerHTML = head + `<div class="card" style="border-color:var(--ember)">Corre <code>supabase/opiniones.sql</code> en Supabase → SQL Editor para recibirlas.</div>`;
+  if(!opiniones.length) return v.innerHTML = head + `<div class="empty">Todavía no hay opiniones.</div>`;
+  const prom = opiniones.reduce((a,o)=>a+o.estrellas,0)/opiniones.length;
+  v.innerHTML = head + `<p><b>${num(prom,1)} ★</b> en ${opiniones.length} ${opiniones.length===1?"opinión":"opiniones"}</p>
+    <div class="card" style="padding:4px 12px"><table class="stack"><thead><tr><th>Fecha</th><th>Lote</th><th>Nota</th><th>Días de tostado</th><th>Preparación</th><th>Comentario</th><th></th></tr></thead><tbody>${opiniones.map(o=>{
+      const dia = ymd(new Date(o.creado)), e = D.E.find(x=>x.codigo===o.codigo), f = e && tostadoDe(e);
+      return `<tr><td data-l="Fecha">${esc(dayLabel(dia))}</td><td class="code" data-l="Lote">${esc(o.codigo)}</td><td data-l="Nota"><span class="tag ${o.estrellas<=2?"warn":o.estrellas>=4?"ok":""}">${o.estrellas} ★</span></td>
+        <td data-l="Días de tostado">${f ? Math.round((parseDay(dia)-parseDay(f))/864e5) : "—"}</td><td data-l="Preparación">${esc(METODO[o.metodo]||o.metodo||"—")}</td><td data-l="Comentario">${esc(o.comentario||"—")}</td>
+        <td><div class="acts"><button class="btn small" data-tr="${esc(o.codigo)}">Rastrear</button><button class="btn small ghost" data-opdel="${esc(o.id)}">Borrar</button></div></td></tr>`; }).join("")}</tbody></table></div>`;
 }
 
 /* ---------- etapas con formulario: pergamino, trilla, empaque ---------- */
@@ -357,7 +392,13 @@ $("#frm").onsubmit = async e=>{
 };
 
 document.addEventListener("click", async e=>{
-  const b = e.target.closest("[data-tr],[data-ed],[data-del],[data-asg],[data-etq]"); if(!b) return;
+  const b = e.target.closest("[data-tr],[data-ed],[data-del],[data-asg],[data-etq],[data-opdel]"); if(!b) return;
+  if(b.dataset.opdel){
+    if(!confirm("¿Borrar esta opinión?")) return;
+    const {error} = await sb.from("opiniones").delete().eq("id", b.dataset.opdel);
+    if(error) flash("No se pudo borrar: " + error.message); else loadOpiniones();
+    return;
+  }
   if(b.dataset.etq){ etiquetas(b.dataset.etq); return; }
   if(b.dataset.tr){ q = b.dataset.tr; location.hash = "rastrear"; if(route()==="rastrear") render(); scrollTo(0,0); return; }
   const k = {pergamino:"P", trilla:"V", empaque:"E"}[route()];
@@ -787,7 +828,7 @@ function vHoy(v){
   </div>`;
 }
 requireSession(()=>{
-  const listo = Promise.all(["P","V","E","T","O"].map(load)); live(); render();
+  const listo = Promise.all(["P","V","E","T","O"].map(load)); loadOpiniones(); live(); render();
   const u = new URLSearchParams(location.search), cod = u.get("etq");   // llega desde el pedido: abre las etiquetas
   if(cod) listo.then(()=>{ etiquetas(cod, +u.get("n")||0, u.get("o")); history.replaceState(null, "", location.pathname + location.hash); });
 });

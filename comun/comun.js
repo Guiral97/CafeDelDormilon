@@ -22,6 +22,9 @@ const dayLabel = s => { const d = parseDay(s); return d ? d.toLocaleDateString("
 // identificador único (con respaldo si el navegador no da crypto.randomUUID)
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 const readNum = v => { const n = parseFloat(String(v ?? "").replace(",", ".")); return isFinite(n) ? n : null; };
+// frescura en días desde el tueste (la usan lote/ y almacen/; ajusta según tus cataciones)
+// reposo: hasta ese día aún suelta gas · punto: hasta ese día está en lo mejor · rico: hasta ese día sigue bien
+const VENTANAS = {grano:{reposo:6, punto:30, rico:60}, molido:{reposo:2, punto:15, rico:30}};
 // presentaciones de las bolsas: las mismas de los pedidos
 const SIZE_OPTS = ["Media libra (250 g)","Libra (500 g)","1 kg","2,5 kg"];
 const gramsOf = t => ({"Media libra (250 g)":250,"Libra (500 g)":500,"1 kg":1000,"2,5 kg":2500}[t]

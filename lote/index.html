@@ -38,6 +38,10 @@ dl.origen+dl.origen{border-top:1px solid var(--line);margin-top:10px;padding-top
 form{display:flex;gap:8px}
 .cta{display:grid;gap:8px}
 ul{padding-left:1.2em;margin:6px 0 0}
+.stars{display:flex;gap:4px;justify-content:center}
+.stars button{width:48px;height:48px;border:0;background:none;cursor:pointer;font-size:2rem;line-height:1;color:var(--line)}
+.stars button.on{color:var(--accent)}
+.stars button:focus-visible{outline:3px solid var(--ember);border-radius:10px}
 </style>
 </head>
 <body>
@@ -48,6 +52,7 @@ ul{padding-left:1.2em;margin:6px 0 0}
 </header>
 <main>
   <div id="res" aria-live="polite"></div>
+  <div class="card" id="op" hidden></div>
   <div class="card">
     <label for="cod" style="margin-top:0">Código de tu bolsa</label>
     <form id="f"><input id="cod" placeholder="E-2612-01" autocomplete="off" autocapitalize="characters"><button class="btn primary">Consultar</button></form>
@@ -60,9 +65,7 @@ ul{padding-left:1.2em;margin:6px 0 0}
 {
 const WA = "573052703353";
 
-/* ---------- guía de frescura: días desde el tueste. Ajusta aquí según lo que digan tus cataciones ---------- */
-// reposo: hasta ese día aún suelta gas · punto: hasta ese día está en lo mejor · rico: hasta ese día sigue bien
-const VENTANAS = {grano:{reposo:6, punto:30, rico:60}, molido:{reposo:2, punto:15, rico:30}};
+/* ---------- guía de frescura: las ventanas de días están en comun.js (VENTANAS) ---------- */
 const AJUSTE_NIVEL = {"Claro":3, "Medio":0, "Medio-oscuro":-1, "Oscuro":-2};   // el tueste claro pide más reposo
 const METODOS = {
   filtrado:{l:"Filtrado (V60, Chemex, cafetera)", extra:0, molienda:"Media, como sal gruesa fina",
@@ -127,16 +130,41 @@ function render(){
       <a class="btn" href="../catalogo/">Ver métodos y accesorios</a></div></div>`;
 }
 
+/* ---------- opinión: va aparte de la ficha para que no se borre lo escrito al cambiar de método ---------- */
+let estrellas = 0;
+const yaOpino = c => { try{ return localStorage.getItem("opine-"+c) === today(); }catch{ return false; } };
+function formOpinion(){
+  const box = $("#op"); box.hidden = !L; if(!L) return;
+  estrellas = 0;
+  if(yaOpino(L.codigo)) return box.innerHTML = `<h2>¡Gracias por tu opinión!</h2><p class="meta">Nos ayuda a tostar mejor.</p>`;
+  box.innerHTML = `<h2>¿Cómo te supo?</h2>
+    <div class="stars" role="group" aria-label="Calificación">${[1,2,3,4,5].map(n=>`<button type="button" data-s="${n}" aria-label="${n} de 5" aria-pressed="false">★</button>`).join("")}</div>
+    <label for="op-txt">Cuéntanos (opcional)</label><textarea id="op-txt" maxlength="500" placeholder="Qué te gustó o qué cambiarías"></textarea>
+    <p class="meta">Es anónima: no escribas datos personales.</p>
+    <button class="btn primary" type="button" id="op-ok" style="width:100%;margin-top:10px">Enviar opinión</button><p class="meta" id="op-err" role="alert"></p>`;
+}
+$("#op").onclick = async e => {
+  const s = e.target.closest("[data-s]");
+  if(s){ estrellas = +s.dataset.s; $$("#op [data-s]").forEach(b=>{ b.classList.toggle("on", +b.dataset.s <= estrellas); b.setAttribute("aria-pressed", +b.dataset.s === estrellas); }); return; }
+  const btn = e.target.closest("#op-ok"); if(!btn) return;
+  if(!estrellas) return $("#op-err").textContent = "Toca las estrellas para calificar.";
+  const codigo = L.codigo; btn.disabled = true;
+  const {data, error} = await sb.rpc("opinar", {p_codigo: codigo, p_estrellas: estrellas, p_metodo: metodo, p_comentario: $("#op-txt").value});
+  if(error || !data){ btn.disabled = false; return $("#op-err").textContent = "No pudimos guardar tu opinión. Intenta más tarde."; }
+  try{ localStorage.setItem("opine-"+codigo, today()); }catch{}
+  formOpinion();
+};
+
 async function buscar(codigo){
   codigo = codigo.trim().toUpperCase().replace(/\s+/g,"");
   if(!codigo) return;
-  $("#cod").value = codigo; L = null;
+  $("#cod").value = codigo; L = null; formOpinion();
   $("#res").innerHTML = `<div class="card">Buscando ${esc(codigo)}…</div>`;
   const {data, error} = await sb.rpc("lote_publico", {p_codigo: codigo});
   if($("#cod").value !== codigo) return;
   if(error) return $("#res").innerHTML = `<div class="card">No pudimos consultar en este momento. Intenta de nuevo en un rato.</div>`;
   if(!data) return $("#res").innerHTML = `<div class="card">No encontramos el lote <b>${esc(codigo)}</b>. Revisa que esté escrito como en tu bolsa, por ejemplo E-2612-01.</div>`;
-  L = data; render();
+  L = data; render(); formOpinion();
 }
 
 $("#res").onclick = e => { const b = e.target.closest("[data-m]"); if(b){ metodo = b.dataset.m; render(); $(`[data-m="${metodo}"]`).focus({preventScroll:true}); } };

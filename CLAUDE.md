@@ -12,7 +12,7 @@ Todo se escribe en **espaÃ±ol de Colombia**: textos de la interfaz, comentario
 | `tostar/index.html` | **Tostar en vivo**: nuestro propio "Artisan". Lee las termocuplas por Phidget22 (TMP1101 en un VINT Hub) y dibuja BT, ET, RoR, eventos, fuego y aire, con perfil de referencia. Guarda en `tostiones`. |
 | `almacen/index.html` | **AlmacÃ©n y trazabilidad**: pergamino (P-) â†’ trilla/verde (V-) â†’ tuestes â†’ empaque (E-), con existencias, alertas, rastreo y ficha para el cliente. |
 | `catalogo/` | CatÃ¡logo pÃºblico de mÃ©todos y accesorios. |
-| `lote/` | **Consulta pÃºblica del lote** (la abre el QR de la bolsa, `?c=E-â€¦`): frescura segÃºn los dÃ­as de tueste, receta por mÃ©todo y origen. Sin sesiÃ³n: solo usa la funciÃ³n `lote_publico` de `supabase/publico.sql`. No devuelvas ahÃ­ clientes, precios ni notas. |
+| `lote/` | **Consulta pÃºblica del lote** (la abre el QR de la bolsa, `?c=E-â€¦`): frescura segÃºn los dÃ­as de tueste, receta por mÃ©todo y origen. Sin sesiÃ³n: solo usa la funciÃ³n `lote_publico` de `supabase/publico.sql`. No devuelvas ahÃ­ clientes, precios ni notas. Recibe opiniones anÃ³nimas con `opinar` (`supabase/opiniones.sql`), que se leen en AlmacÃ©n â†’ Opiniones. |
 | `comun/comun.js`, `comun/comun.css` | Lo que comparten `tostar/` y `almacen/`: cliente de Supabase, inicio de sesiÃ³n y utilidades (`esc`, `num`, `nextCode`, `uuid`â€¦). `index.html` **no** los usa: tiene su propia copia. |
 | `herramientas/artisan-sync.ps1` | Sincronizador de Windows: sube cada `.alog` de Artisan a `tostiones`, con la curva, la humedad y la densidad. |
 | `supabase/*.sql` | Esquema. Cada archivo se puede volver a correr sin daÃ±ar nada (`create â€¦ if not exists`, `add column if not exists`). |
