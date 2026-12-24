@@ -30,6 +30,26 @@
 .tabs a[aria-current="page"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
 .wrap{max-width:1100px;margin:0 auto;padding:16px 16px 80px}
 @media print{.top,.tabs,.noprint,#flash{display:none!important}body{background:#fff}.card{box-shadow:none}}
+/* etiquetas */
+#etq-print{display:none}
+#et-prev{margin-top:12px;overflow:auto;display:flex;justify-content:center}
+.etq{box-sizing:border-box;width:95mm;height:50mm;padding:3mm 4mm;background:#fff;color:#000;border:1px dashed #bbb;display:flex;flex-direction:column;gap:.6mm;overflow:hidden;font:500 8.5pt/1.2 Figtree,sans-serif;break-inside:avoid}
+.etq .eh{display:flex;align-items:center;gap:2mm}.etq .eh img{width:8mm;height:8mm}
+.etq .eh b{font:400 13pt "Young Serif",Georgia,serif}
+.etq .eo{font-weight:800}.etq .ep{font-weight:800;font-size:10pt}
+.etq .ef{margin-top:auto;display:flex;justify-content:space-between;gap:2mm;align-items:end;border-top:1px solid #000;padding-top:1mm;font-size:7.5pt}
+.r8050 .etq{width:80mm}
+.r5030 .etq{width:50mm;height:30mm;padding:1.5mm 2mm;gap:.2mm;font-size:5.5pt;line-height:1.15}
+.r5030 .etq .eh img{width:4.5mm;height:4.5mm}.r5030 .etq .eh b{font-size:8pt}.r5030 .etq .ep{font-size:6.5pt}
+.r5030 .etq .ef{flex-direction:column;align-items:start;gap:0;padding-top:.4mm;font-size:5.5pt}
+@media print{
+  body.print-etq > *:not(#etq-print){display:none!important}
+  body.print-etq{margin:0;padding:0;min-height:0}
+  body.print-etq #etq-print{display:block}
+  #etq-print .etqs.carta{display:grid;grid-template-columns:repeat(2,95mm);grid-auto-rows:50mm;gap:0 4mm;justify-content:center}
+  #etq-print .r8050 .etq,#etq-print .r5030 .etq{border:0;break-after:page}
+  #etq-print .r8050 .etq:last-child,#etq-print .r5030 .etq:last-child{break-after:auto}
+}
 </style>
 </head>
 <body>
@@ -238,7 +258,7 @@ function vStage(k){
     (rows.length ? `<div class="card" style="padding:4px 12px"><table class="stack"><thead><tr><th>Código</th>${s.cols.map(c=>`<th>${c[0]}</th>`).join("")}${s.avail?"<th>Disponible</th>":""}<th></th></tr></thead><tbody>${rows.map(x=>{
       const a = s.avail && s.avail(x);
       return `<tr><td class="code" data-l="Código">${esc(x.codigo)}</td>${s.cols.map(c=>`<td data-l="${c[0]}">${esc(c[1](x))}</td>`).join("")}${a?`<td data-l="Disponible" class="av ${a[0]<=0.0001?"zero":""}">${a[0]<=0.0001?"agotado":esc(a[1])}</td>`:""}
-        <td><div class="acts"><button class="btn small" data-tr="${esc(x.codigo)}">Rastrear</button><button class="btn small" data-ed="${x.id}">Editar</button><button class="btn small ghost" data-del="${x.id}">Borrar</button></div></td></tr>`; }).join("")}</tbody></table></div>`
+        <td><div class="acts">${k==="E"?`<button class="btn small" data-etq="${esc(x.codigo)}">Etiquetas</button>`:""}<button class="btn small" data-tr="${esc(x.codigo)}">Rastrear</button><button class="btn small" data-ed="${x.id}">Editar</button><button class="btn small ghost" data-del="${x.id}">Borrar</button></div></td></tr>`; }).join("")}</tbody></table></div>`
      : `<div class="empty">Todavía no hay registros de ${s.one}.</div>`);
   $("#nw").onclick = ()=>openForm(k);
   const cp = $("#cp"); if(cp) cp.onclick = async ()=>{
@@ -328,7 +348,8 @@ $("#frm").onsubmit = async e=>{
 };
 
 document.addEventListener("click", async e=>{
-  const b = e.target.closest("[data-tr],[data-ed],[data-del],[data-asg]"); if(!b) return;
+  const b = e.target.closest("[data-tr],[data-ed],[data-del],[data-asg],[data-etq]"); if(!b) return;
+  if(b.dataset.etq){ etiquetas(b.dataset.etq); return; }
   if(b.dataset.tr){ q = b.dataset.tr; location.hash = "rastrear"; if(route()==="rastrear") render(); scrollTo(0,0); return; }
   const k = {pergamino:"P", trilla:"V", empaque:"E"}[route()];
   if(b.dataset.ed){ openForm(k, D[k].find(x=>x.id===b.dataset.ed)); return; }
@@ -448,6 +469,50 @@ function vTrace(v){
   $("#res").innerHTML = `<div class="cols"><div><h3 class="k">De dónde viene</h3>${treeH(u, hit)}</div><div><h3 class="k">A dónde fue</h3>${d.kids.length ? treeH(d, hit) : `<p class="meta">Todavía no se ha usado en la etapa siguiente.</p>`}</div></div>`
     + (fc ? `<h3 class="k" style="margin:22px 0 8px">Ficha para el cliente</h3><div class="ficha" id="fc"></div><p><button class="btn" id="cf">Copiar ficha</button></p>` : "");
   if(fc){ $("#fc").textContent = fc; $("#cf").onclick = async ()=>{ try{ await navigator.clipboard.writeText(fc); flash("Ficha copiada."); }catch{ flash("No se pudo copiar."); } }; }
+}
+
+/* ---------- etiquetas: una por bolsa, con el origen que sale del rastreo ---------- */
+const ETQ = {
+  carta:  {l:"Hoja carta adhesiva (10 por hoja)", w:95, h:50, page:"size:letter;margin:12mm 10mm"},
+  r8050:  {l:"Impresora de etiquetas 80 × 50 mm", w:80, h:50, page:"size:80mm 50mm;margin:0"},
+  r5030:  {l:"Impresora de etiquetas 50 × 30 mm", w:50, h:30, page:"size:50mm 30mm;margin:0"}
+};
+function etqHTML(e){
+  const P = [], T = []; const walk = n => { if(n.k==="P") P.push(n.x); if(n.k==="T") T.push(n.x); n.kids.forEach(walk); }; walk(up({k:"E", x:e}));
+  const uq = a => [...new Set(a.filter(Boolean))].join(", ");
+  const finca = uq(P.filter(p=>!isMaq(p)).map(p=>[p.proveedor,p.municipio].filter(Boolean).join(", "))), maq = uq(P.filter(isMaq).map(p=>p.cliente));
+  const alt = uq(P.map(p=>p.altitud ? p.altitud+" msnm" : ""));
+  const cafe = [uq(P.map(p=>p.variedad)), uq(P.map(p=>p.proceso)), alt].filter(Boolean).join(" · ");
+  const tueste = [T.length ? "Tostado " + uq(T.map(t=>dayLabel(t.fecha))) : "", uq(T.map(t=>t.nivel))].filter(Boolean).join(" · ");
+  return `<div class="etq"><div class="eh"><img src="../img/logo.webp" alt=""><b>Café del Dormilón</b></div>
+    ${finca?`<div class="eo">${esc(finca)}</div>`:""}${maq?`<div class="eo">Maquila: ${esc(maq)}</div>`:""}
+    ${cafe?`<div class="ec">${esc(cafe)}</div>`:""}${tueste?`<div class="ec">${esc(tueste)}</div>`:""}
+    <div class="ep">${esc(shortSize(e.presentacion))}${e.molienda?" · "+esc(e.molienda):""}</div>
+    <div class="ef"><b>Lote ${esc(e.codigo)}</b><span>Consumir antes de ${esc(dayLabel(e.vence))}</span></div></div>`;
+}
+const shortSize = t => { const g = gramsOf(t); return g ? (g>=1000 ? num(g/1000, g%1000?1:0)+" kg" : g+" g") : t; };
+function etiquetas(codigo, n){
+  const e = D.E.find(x=>x.codigo===codigo); if(!e) return flash("No encontré ese empaque.");
+  let tam = "carta"; try{ const s = localStorage.getItem("alm-etq"); if(ETQ[s]) tam = s; }catch{}
+  fk = null; $("#frm").oninput = null;
+  $("#frm").innerHTML = `<h2>Etiquetas · ${esc(e.codigo)}</h2>
+    <label for="et-n">Cuántas</label><input id="et-n" type="number" min="1" max="500" step="1" inputmode="numeric" value="${esc(n || e.unidades || 1)}">
+    <label for="et-t">Tamaño</label><select id="et-t">${Object.entries(ETQ).map(([k,v])=>`<option value="${k}" ${k===tam?"selected":""}>${esc(v.l)}</option>`).join("")}</select>
+    <div id="et-prev"></div>
+    <div class="foot"><button class="btn primary" type="button" id="et-ok">Imprimir</button><button class="btn ghost" type="button" id="fx">Cerrar</button></div>`;
+  const prev = () => { const k = $("#et-t").value; $("#et-prev").innerHTML = `<div class="etqs ${k}">${etqHTML(e)}</div>`; };
+  $("#et-t").onchange = prev; prev();
+  $("#fx").onclick = ()=>$("#dlg").close();
+  $("#et-ok").onclick = ()=>{
+    const k = $("#et-t").value, c = Math.max(1, Math.min(500, Math.round(+$("#et-n").value||1)));
+    try{ localStorage.setItem("alm-etq", k); }catch{}
+    let box = $("#etq-print"); if(!box){ box = document.createElement("div"); box.id = "etq-print"; document.body.appendChild(box); }
+    box.innerHTML = `<style>@media print{@page{${ETQ[k].page}}}</style><div class="etqs ${k}">${etqHTML(e).repeat(c)}</div>`;
+    document.body.classList.add("print-etq");
+    addEventListener("afterprint", ()=>document.body.classList.remove("print-etq"), {once:true});
+    Promise.all([...box.querySelectorAll("img")].map(i=>i.decode().catch(()=>{}))).then(()=>print());
+  };
+  $("#dlg").showModal();
 }
 
 /* ---------- merma: lo que pierde cada tueste, con lo que has pesado ---------- */
@@ -571,7 +636,11 @@ function vHoy(v){
     ${maq.length ? `<div class="card"><h3>Maquila por tostar</h3><ul class="al">${maq.map(x=>`<li><span><b>${esc(dueno(x))}</b> · ${esc(x.codigo)}<br><small class="meta">${kgs(availV(x),1)} de verde sin tostar</small></span><a class="btn small" href="../tostar/?lote=${encodeURIComponent(x.codigo)}&g=${Math.min(p.batchG, Math.round(availV(x)))}">Tostar</a></li>`).join("")}</ul></div>` : ""}
   </div>`;
 }
-requireSession(()=>{ ["P","V","E","T","O"].forEach(load); live(); render(); });
+requireSession(()=>{
+  const listo = Promise.all(["P","V","E","T","O"].map(load)); live(); render();
+  const u = new URLSearchParams(location.search), cod = u.get("etq");   // llega desde el pedido: abre las etiquetas
+  if(cod) listo.then(()=>{ etiquetas(cod, +u.get("n")||0); history.replaceState(null, "", location.pathname + location.hash); });
+});
 }
 </script>
 </body>
