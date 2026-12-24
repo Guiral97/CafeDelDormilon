@@ -1461,7 +1461,7 @@ function drawEmp(){
   const tandas = tosts.filter(t=>t.estado!=="descartada" && +t.tostado_g>0 && !eCtx.maq.has(t.id))
     .map(t=>({t, g: +t.tostado_g - usadoT(t.id)})).filter(x=>x.g>0);
   $("#etitle").textContent = `Empacar · ${o.cliente||"Para la tienda"}`;
-  $("#e-links").innerHTML = links.length ? `<section class="sec"><h3>Ya empacado</h3>${links.map(x=>`<div class="erow"><span><b>${esc(x.e.codigo)}</b><small class="meta">${x.n} × ${esc(shortTam(x.e.presentacion))}${x.e.molienda?" · "+esc(x.e.molienda):""}</small></span><a class="btn" href="almacen/?etq=${encodeURIComponent(x.e.codigo)}&n=${x.n}#empaque">Etiquetas</a><button type="button" class="btn" data-quitar="${x.e.id}">Quitar</button></div>`).join("")}</section>` : "";
+  $("#e-links").innerHTML = links.length ? `<section class="sec"><h3>Ya empacado</h3>${links.map(x=>`<div class="erow"><span><b>${esc(x.e.codigo)}</b><small class="meta">${x.n} × ${esc(shortTam(x.e.presentacion))}${x.e.molienda?" · "+esc(x.e.molienda):""}</small></span><a class="btn" href="almacen/?etq=${encodeURIComponent(x.e.codigo)}&n=${x.n}&o=${o.id}#empaque">Etiquetas</a><button type="button" class="btn" data-quitar="${x.e.id}">Quitar</button></div>`).join("")}</section>` : "";
   $("#e-lineas").innerHTML = pend.length ? pend.map((l,i)=>{
     const size = gramsOf(l.tam);
     const bolsas = emps.filter(e=>libres(e)>0 && sirve(e,l));

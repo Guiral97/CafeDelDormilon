@@ -31,6 +31,10 @@
 .wrap{max-width:1100px;margin:0 auto;padding:16px 16px 80px}
 @media print{.top,.tabs,.noprint,#flash{display:none!important}body{background:#fff}.card{box-shadow:none}}
 /* etiquetas */
+.et-ver{border:1.5px solid var(--line);border-radius:14px;margin:14px 0 0;padding:6px 12px 10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+.et-ver legend{font-weight:700;font-size:.9rem;padding:0 4px}
+.et-ver label{display:flex;align-items:center;gap:8px;margin:0;min-height:36px;font-weight:600}
+.et-ver input{width:20px;height:20px;flex:none;margin:0}
 .etq-img{width:100%;max-width:400px;border:1px solid var(--line);background:#fff}
 #etq-print{display:none}
 #et-prev{margin-top:12px;overflow:auto;display:flex;justify-content:center}
@@ -488,29 +492,68 @@ function etqDatos(e){
   const tueste = [T.length ? "Tostado " + uq(T.map(t=>dayLabel(t.fecha))) : "", uq(T.map(t=>t.nivel))].filter(Boolean).join(" · ");
   return {finca, maq, cafe, tueste};
 }
-function etqHTML(e){
-  const {finca, maq, cafe, tueste} = etqDatos(e);
-  return `<div class="etq"><div class="eh"><img src="../img/logo.webp" alt=""><b>Café del Dormilón</b></div>
-    ${finca?`<div class="eo">${esc(finca)}</div>`:""}${maq?`<div class="eo">Maquila: ${esc(maq)}</div>`:""}
-    ${cafe?`<div class="ec">${esc(cafe)}</div>`:""}${tueste?`<div class="ec">${esc(tueste)}</div>`:""}
-    <div class="ep">${esc(shortSize(e.presentacion))}${e.molienda?" · "+esc(e.molienda):""}</div>
-    <div class="ef"><b>Lote ${esc(e.codigo)}</b><span>Consumir antes de ${esc(dayLabel(e.vence))}</span></div></div>`;
+// lo que puede llevar la etiqueta; lo que se marque queda recordado en este equipo
+const ETQ_CAMPOS = [["logo","Logo"],["marca","Nombre de la marca"],["para","Para quién"],["finca","Finca"],["cafe","Variedad y proceso"],["tueste","Tueste"],["peso","Peso y molienda"],["lote","Lote"],["vence","Vencimiento"]];
+const getOp = () => { let s = {}; try{ s = JSON.parse(localStorage.getItem("alm-etq-op")) || {}; }catch{}
+  return {ver: Object.fromEntries(ETQ_CAMPOS.map(([k])=>[k, s.ver?.[k] !== false])), msg: s.msg || "", para: ""}; };
+const setOp = op => { try{ localStorage.setItem("alm-etq-op", JSON.stringify({ver:op.ver, msg:op.msg})); }catch{} };
+const logoImg = new Image(); logoImg.src = "../img/logo.webp";
+// el contenido es el mismo para la impresora Bluetooth y para las hojas
+function etqContenido(e, op){
+  const d = etqDatos(e), v = op.ver;
+  return {
+    logo: v.logo, marca: v.marca ? "Café del Dormilón" : "",
+    lineas: [
+      [v.para && op.para ? "Para: " + op.para : "", true],
+      [v.finca ? d.finca || (d.maq ? "Maquila: "+d.maq : "") : "", true],
+      [v.cafe ? d.cafe : "", false],
+      [v.tueste ? d.tueste : "", false],
+      [v.peso ? shortSize(e.presentacion) + (e.molienda ? " · "+e.molienda : "") : "", true],
+      [op.msg, false]
+    ].filter(([t])=>t),
+    lote: v.lote ? "Lote " + e.codigo : "", vence: v.vence ? "Consumir antes de " + dayLabel(e.vence) : ""
+  };
+}
+function etqHTML(e, op){
+  const c = etqContenido(e, op);
+  return `<div class="etq">${c.logo||c.marca ? `<div class="eh">${c.logo?`<img src="../img/logo.webp" alt="">`:""}<b>${esc(c.marca)}</b></div>` : ""}
+    ${c.lineas.map(([t,f])=>`<div class="${f?"eo":"ec"}">${esc(t)}</div>`).join("")}
+    ${c.lote||c.vence ? `<div class="ef"><b>${esc(c.lote)}</b><span>${esc(c.vence)}</span></div>` : ""}</div>`;
 }
 /* DIG-M220: se dibuja la etiqueta (400 × 200 puntos = 50 × 25 mm) y se manda como imagen.
    La impresora corre la imagen ~14 puntos a la derecha y hacia arriba: por eso se dibuja en x 0…374, y 26…196. */
-function etqCanvas(e){
-  const d = etqDatos(e), c = document.createElement("canvas"); c.width = 400; c.height = 200;
+function etqCanvas(e, op){
+  const d = etqContenido(e, op), c = document.createElement("canvas"); c.width = 400; c.height = 200;
   const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0,0,400,200); g.fillStyle = "#000";
-  const corta = (t, max) => { if(g.measureText(t).width <= max) return t; while(t && g.measureText(t+"…").width > max) t = t.slice(0,-1); return t+"…"; };
-  const linea = (t, y, font, x=8, max=362) => { g.font = font; g.fillText(corta(t, max), x, y); };
-  linea("Café del Dormilón", 52, '30px "Young Serif", Georgia, serif');
-  let y = 76;
-  [[d.finca || (d.maq ? "Maquila: "+d.maq : ""), "800 20px Figtree, sans-serif"], [d.cafe, "600 18px Figtree, sans-serif"], [d.tueste, "600 18px Figtree, sans-serif"]]
-    .filter(([t])=>t).forEach(([t,f])=>{ linea(t, y, f); y += 22; });
-  linea(shortSize(e.presentacion) + (e.molienda ? " · "+e.molienda : ""), 148, "800 22px Figtree, sans-serif");
-  g.fillRect(8, 156, 362, 2);
-  linea("Lote " + e.codigo, 178, "800 20px Figtree, sans-serif");
-  linea("Consumir antes de " + dayLabel(e.vence), 196, "600 16px Figtree, sans-serif");
+  // primero se achica la letra para que el texto quepa; solo si aun así no cabe, se recorta
+  const linea = (t, y, peso, size, x=8, fam="Figtree, sans-serif") => {
+    const max = 370 - x, font = s => `${peso} ${s}px ${fam}`;
+    let s = size; g.font = font(s);
+    while(s > 14 && g.measureText(t).width > max) g.font = font(--s);
+    if(g.measureText(t).width > max){ while(t && g.measureText(t+"…").width > max) t = t.slice(0,-1); t += "…"; }
+    g.fillText(t, x, y);
+  };
+  // logo: solo la tinta negra del sello (el fondo café se volvería una mancha)
+  const conLogo = d.logo && logoImg.complete && logoImg.naturalWidth;
+  if(conLogo){
+    const l = document.createElement("canvas"); l.width = l.height = 92;
+    const x = l.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0,0,92,92); x.drawImage(logoImg, 0,0,92,92);
+    const im = x.getImageData(0,0,92,92), p = im.data;
+    for(let i=0; i<p.length; i+=4) p[i] = p[i+1] = p[i+2] = p[i]*.3 + p[i+1]*.59 + p[i+2]*.11 < 85 ? 0 : 255;
+    x.putImageData(im, 0, 0); g.drawImage(l, 4, 26);
+  }
+  const izq = y => conLogo && y < 122 ? 102 : 8;   // al lado del logo, el texto se corre
+  let top = 28, bottom = 196;
+  if(d.marca){ linea(d.marca, 54, 400, 30, izq(28), '"Young Serif", Georgia, serif'); top = 62; }
+  if(d.lote && d.vence){ g.fillRect(8, 156, 362, 2); linea(d.lote, 178, 800, 20); linea(d.vence, 196, 700, 16); bottom = 154; }
+  else if(d.lote || d.vence){ g.fillRect(8, 172, 362, 2); linea(d.lote || d.vence, 194, 800, 18); bottom = 170; }
+  // las líneas del medio se achican si son muchas, para que quepan todas
+  const alto = Math.min(28, Math.floor((bottom - top) / Math.max(1, d.lineas.length)));
+  d.lineas.forEach(([t,f], i)=>{ const y = top + alto*i + alto - 3; linea(t, y, f?800:700, Math.min(22, alto-1), izq(y - alto + 4)); });
+  // blanco y negro puro, igual a como sale impresa
+  const img = g.getImageData(0,0,400,200), px = img.data;
+  for(let i=0; i<px.length; i+=4) px[i] = px[i+1] = px[i+2] = px[i]*.3 + px[i+1]*.59 + px[i+2]*.11 < 150 ? 0 : 255;
+  g.putImageData(img, 0, 0);
   return c;
 }
 // imagen en blanco y negro con los comandos que entiende la impresora
@@ -543,12 +586,20 @@ async function m220Imprimir(datos, copias, via){
   }
 }
 const shortSize = t => { const g = gramsOf(t); return g ? (g>=1000 ? num(g/1000, g%1000?1:0)+" kg" : g+" g") : t; };
-function etiquetas(codigo, n){
+function etiquetas(codigo, n, pedido){
   const e = D.E.find(x=>x.codigo===codigo); if(!e) return flash("No encontré ese empaque.");
   let tam = "m220"; try{ const s = localStorage.getItem("alm-etq"); if(ETQ[s]) tam = s; }catch{}
+  const nombre = o => o.cliente || "Para la tienda";
+  const suyos = (e.pedidos||[]).map(l=>({o:D.O.find(y=>y.id===l.id), n:+l.n||0})).filter(x=>x.o && x.o.estado!=="anulado");
+  const de = suyos.find(x=>x.o.id===pedido) || (suyos.length===1 ? suyos[0] : null);
+  const op = getOp(); op.para = de?.o.cliente || "";
+  const clientes = [...new Set([...suyos.map(x=>x.o), ...D.O].map(o=>o.cliente).filter(Boolean))];
   fk = null; $("#frm").oninput = null;
   $("#frm").innerHTML = `<h2>Etiquetas · ${esc(e.codigo)}</h2>
-    <label for="et-n">Cuántas</label><input id="et-n" type="number" min="1" max="500" step="1" inputmode="numeric" value="${esc(n || e.unidades || 1)}">
+    <label for="et-para">Para quién</label><input id="et-para" list="dl-para" autocomplete="off" placeholder="Nombre (opcional)" value="${esc(op.para)}"><datalist id="dl-para">${clientes.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
+    <label for="et-msg">Mensaje</label><input id="et-msg" maxlength="60" autocomplete="off" placeholder="Ej. ¡Feliz Navidad!" value="${esc(op.msg)}">
+    <fieldset class="et-ver"><legend>Qué lleva la etiqueta</legend>${ETQ_CAMPOS.map(([k,l])=>`<label><input type="checkbox" data-campo="${k}" ${op.ver[k]?"checked":""}> ${l}</label>`).join("")}</fieldset>
+    <label for="et-n">Cuántas</label><input id="et-n" type="number" min="1" max="500" step="1" inputmode="numeric" value="${esc(n || de?.n || e.unidades || 1)}">
     <label for="et-t">Tamaño</label><select id="et-t">${Object.entries(ETQ).map(([k,v])=>`<option value="${k}" ${k===tam?"selected":""}>${esc(v.l)}</option>`).join("")}</select>
     <div id="et-via-box"><label for="et-via">Conexión</label><select id="et-via">
       ${navigator.serial ? `<option value="serie">Puerto Bluetooth (computador)</option>` : ""}
@@ -556,19 +607,27 @@ function etiquetas(codigo, n){
     <div id="et-prev"></div>
     <div class="foot"><button class="btn primary" type="button" id="et-ok">Imprimir</button><button class="btn" type="button" id="et-img">Compartir imagen</button><button class="btn ghost" type="button" id="fx">Cerrar</button><span class="err" id="ferr"></span></div>`;
   let lienzo = null;
-  const prev = async () => {
+  const prev = () => {
     const k = $("#et-t").value, bt = k==="m220";
+    op.para = $("#et-para").value.trim(); op.msg = $("#et-msg").value.trim();
+    document.querySelectorAll("[data-campo]").forEach(i=>op.ver[i.dataset.campo] = i.checked);
+    setOp(op);
     $("#et-via-box").hidden = !bt || !$("#et-via").options.length; $("#et-img").hidden = !bt;
-    if(!bt) return $("#et-prev").innerHTML = `<div class="etqs ${k}">${etqHTML(e)}</div>`;
-    await Promise.all(['30px "Young Serif"', "800 20px Figtree", "600 18px Figtree"].map(f=>document.fonts.load(f).catch(()=>{})));
-    lienzo = etqCanvas(e); lienzo.className = "etq-img"; $("#et-prev").replaceChildren(lienzo);
+    if(!bt) return $("#et-prev").innerHTML = `<div class="etqs ${k}">${etqHTML(e, op)}</div>`;
+    lienzo = etqCanvas(e, op); lienzo.className = "etq-img"; $("#et-prev").replaceChildren(lienzo);
   };
   $("#et-img").onclick = ()=>lienzo.toBlob(async b=>{
     const f = new File([b], e.codigo+".png", {type:"image/png"});
     if(navigator.canShare?.({files:[f]})){ try{ await navigator.share({files:[f]}); }catch{} return; }
     const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); URL.revokeObjectURL(a.href);
   });
-  $("#et-t").onchange = prev; prev();
+  $("#et-t").onchange = prev;
+  $("#et-msg").oninput = prev;
+  $("#et-para").oninput = ()=>{ const x = suyos.find(x=>nombre(x.o)===$("#et-para").value.trim()); if(x) $("#et-n").value = x.n; prev(); };
+  document.querySelectorAll("[data-campo]").forEach(i=>i.onchange = prev);
+  prev();
+  // se vuelve a dibujar cuando cargan las letras y el logo
+  Promise.all([...['30px "Young Serif"', "800 20px Figtree", "600 18px Figtree"].map(f=>document.fonts.load(f)), logoImg.decode()].map(p=>p.catch(()=>{}))).then(prev);
   $("#fx").onclick = ()=>$("#dlg").close();
   $("#et-ok").onclick = async ()=>{
     const k = $("#et-t").value, c = Math.max(1, Math.min(500, Math.round(+$("#et-n").value||1)));
@@ -584,7 +643,7 @@ function etiquetas(codigo, n){
       return;
     }
     let box = $("#etq-print"); if(!box){ box = document.createElement("div"); box.id = "etq-print"; document.body.appendChild(box); }
-    box.innerHTML = `<style>@media print{@page{${ETQ[k].page}}}</style><div class="etqs ${k}">${etqHTML(e).repeat(c)}</div>`;
+    box.innerHTML = `<style>@media print{@page{${ETQ[k].page}}}</style><div class="etqs ${k}">${etqHTML(e, op).repeat(c)}</div>`;
     document.body.classList.add("print-etq");
     addEventListener("afterprint", ()=>document.body.classList.remove("print-etq"), {once:true});
     Promise.all([...box.querySelectorAll("img")].map(i=>i.decode().catch(()=>{}))).then(()=>print());
@@ -716,7 +775,7 @@ function vHoy(v){
 requireSession(()=>{
   const listo = Promise.all(["P","V","E","T","O"].map(load)); live(); render();
   const u = new URLSearchParams(location.search), cod = u.get("etq");   // llega desde el pedido: abre las etiquetas
-  if(cod) listo.then(()=>{ etiquetas(cod, +u.get("n")||0); history.replaceState(null, "", location.pathname + location.hash); });
+  if(cod) listo.then(()=>{ etiquetas(cod, +u.get("n")||0, u.get("o")); history.replaceState(null, "", location.pathname + location.hash); });
 });
 }
 </script>
