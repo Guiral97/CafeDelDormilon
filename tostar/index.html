@@ -39,6 +39,65 @@ body{background:var(--bg)}
 .ph{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:.85rem;font-weight:700;display:flex;justify-content:space-between;gap:6px}
 .ph span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
 .ph.on{border-color:var(--ember);box-shadow:inset 0 -3px 0 var(--ember)}
+/* cabina: en pantallas anchas todo cabe sin bajar; el panel de la derecha se desplaza por dentro */
+#alm summary{cursor:pointer;list-style:none;display:flex;align-items:center;min-height:32px}
+#alm summary::-webkit-details-marker{display:none}
+#alm summary::after{content:"▾";margin-left:auto;color:var(--muted)}
+#alm[open] summary::after{content:"▴"}
+#ctlf.dock{position:static;width:auto;z-index:auto;box-shadow:none;left:auto;top:auto;bottom:auto}
+#ctlf.dock .hd{cursor:default}
+/* panel de la derecha: en teléfono es una sola columna (orden de abajo); en pantallas anchas, dos columnas */
+.ctrl .col{display:contents}
+#setup{order:1}#evbox{order:2}#ctlf.dock{order:3}#pj{order:4}#auc{order:5}#pend{order:6}#notasbox{order:7}#alm{order:8}
+#ctlf.dock .small-note{display:none}
+#ctlf.dock input[type=range]{height:34px}
+#ctlf.dock .sl{margin-top:2px}
+@media(min-width:1000px) and (min-height:560px){
+  html,body{height:100%}
+  body{display:flex;flex-direction:column;overflow:hidden}
+  .bar-in{padding:6px 16px}
+  .bar a.back{min-height:36px}
+  .wrap{flex:1 1 auto;min-height:0;width:100%;display:flex;flex-direction:column;padding:10px 16px 12px}
+  .reads{gap:8px}
+  .rd{padding:6px 12px;border-radius:14px}
+  .rd b{font-size:clamp(1.3rem,2.4vw,2.1rem)}
+  .rd small{font-size:.78rem}
+  .phases{margin-top:8px}
+  .ph{padding:4px 10px}
+  .wrap>.main{flex:1 1 auto;min-height:0;margin-top:10px;grid-template-rows:minmax(0,1fr);align-items:stretch;grid-template-columns:minmax(0,1fr) min(580px,46vw)}
+  .wrap>.main>.ctrl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start;align-content:start}
+  .wrap>.main>.ctrl>.col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  .wrap>.main>.chartbox{display:flex;flex-direction:column;min-height:0}
+  .chartbox>#cv{flex:1 1 0;height:0;min-height:0}
+  .wrap>.main>.ctrl{overflow-y:auto;min-height:0;padding-right:4px;scrollbar-width:thin}
+
+
+  .ev{min-height:42px;font-size:.95rem}.ev.big{min-height:46px}.evs{gap:6px}
+  #evbox .row{margin-top:6px}
+  #evbox .small-note{margin:2px 0 6px}
+  #ctlf.dock .vals{display:none}
+  #ctlf.dock .hd{padding:6px 8px 0 12px}
+  #ctlf.dock .bd{padding:0 12px 8px}
+  #evbox #run-sum{display:none}
+  .box h2{margin-bottom:3px}
+  .wrap{padding:6px 16px 8px}
+  .wrap>.main{margin-top:8px}
+  .phases{margin-top:6px}
+  .ph{padding:3px 10px}
+  #ctlf.dock .sl{margin-top:0}
+  #ctlf.dock input[type=range]{height:26px}
+  #ctlf.dock .sl{gap:6px}
+  .bar .btn{min-height:34px}.pill{min-height:30px}
+  .rd{padding:4px 12px}.rd small{font-size:.74rem}
+  #f-nota input{min-height:34px!important}
+  #evbox h2 .meta{display:none}
+  #evbox .row .btn{white-space:nowrap;padding:0 6px;font-size:.85rem;min-height:34px}
+  .wrap>.main>.ctrl input:not([type=range]):not([type=checkbox]),.wrap>.main>.ctrl select{min-height:38px;padding-top:0;padding-bottom:0}
+  .wrap>.main>.ctrl label{margin-top:2px}
+  #pj p,#auc p{margin-top:3px!important}
+  #auc .two{gap:8px}
+  .box{padding:10px 12px}
+}
 </style>
 </head>
 <body>
@@ -46,6 +105,7 @@ body{background:var(--bg)}
   <a class="back" href="../">← App</a>
   <h1>Tostar</h1>
   <span class="pill" id="pill"><i></i><span id="pill-t">Sin sensores</span></span>
+  <button class="btn small" id="b-alm">Alarmas</button>
   <button class="btn small" id="b-esp">Ver en el teléfono</button>
   <button class="btn small" id="b-sens">Sensores</button>
   <a class="btn small" href="../almacen/#hoy">Qué tostar hoy</a>
@@ -109,7 +169,7 @@ body{background:var(--bg)}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .two .w2{grid-column:1/-1}
 /* visor del teléfono: solo se mira, no hay controles */
-.espejo #setup,.espejo #evbox,.espejo #alm,.espejo #pend,.espejo #notasbox,.espejo #ctlf,.espejo #b-sens,.espejo #b-esp{display:none!important}
+.espejo #setup,.espejo #evbox,.espejo #b-alm,.espejo #pend,.espejo #ctlf,.espejo #b-sens,.espejo #b-esp{display:none!important}
 .msg{padding:12px 14px;border-radius:12px;background:var(--card);border:1.5px solid var(--accent);margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .msg span{flex:1 1 240px;font-weight:600}
 /* control flotante de fuego y aire: queda encima de todo, sin mover ni tapar los botones de eventos */
@@ -150,6 +210,7 @@ body{background:var(--bg)}
         <p class="small-note" id="run-sum" hidden></p>
         <div class="evs" id="evs"></div>
         <div class="row"><button class="btn small ghost" id="b-undo" disabled>Deshacer último</button><button class="btn small ghost" id="b-reset" hidden>Cancelar tueste</button></div>
+        <form class="row" id="f-nota"><input id="nota" placeholder="Anotar algo en la curva" autocomplete="off" aria-label="Nota"><button class="btn small">Anotar</button></form>
       </div>
 
       <div class="box" id="pj" hidden>
@@ -168,17 +229,6 @@ body{background:var(--bg)}
         <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="pj-auto"> Marcar el secado solo al llegar</label>
       </div>
 
-      <div class="box" id="alm">
-        <h2>Alarmas por evento <span class="meta" style="text-transform:none;letter-spacing:0">· suenan y avisan en pantalla</span></h2>
-        <div id="alm-l"></div>
-        <div class="two" style="margin-top:10px">
-          <div><label for="alm-t">Cuándo</label><select id="alm-t"><option value="antes">Antes de (proyección)</option><option value="tras">Después de</option></select></div>
-          <div><label for="alm-e">Evento</label><select id="alm-e"></select></div>
-          <div><label for="alm-s">Segundos</label><input id="alm-s" type="number" inputmode="numeric" min="0" max="900" value="30"></div>
-          <div><label for="alm-m">Mensaje (opcional)</label><input id="alm-m" placeholder="Ej. Baja el fuego" autocomplete="off"></div>
-        </div>
-        <div class="row"><button class="btn small" id="alm-add" type="button">Agregar alarma</button></div>
-      </div>
 
       <div class="box" id="auc" hidden>
         <h2>Área bajo la curva <span class="meta" style="text-transform:none;letter-spacing:0">· °C·min sobre la base</span></h2>
@@ -194,22 +244,30 @@ body{background:var(--bg)}
         <div id="pend-l"></div>
       </div>
 
-      <div class="box" id="notasbox">
-        <h2>Notas en la curva</h2>
-        <form class="row" id="f-nota"><input id="nota" placeholder="Anotar algo en la curva" autocomplete="off" aria-label="Nota"><button class="btn small">Anotar</button></form>
-      </div>
     </aside>
   </div>
 </div>
 
 <div id="ctlf" role="group" aria-label="Control de fuego y aire">
-  <div class="hd" id="ctlf-hd"><b>Fuego y aire</b><span class="vals" id="ctlf-vals"></span><button type="button" id="ctlf-min" aria-label="Plegar o desplegar" title="Plegar / desplegar">–</button></div>
+  <div class="hd" id="ctlf-hd"><b>Fuego y aire</b><span class="vals" id="ctlf-vals"></span><button type="button" id="ctlf-dock" aria-label="Acoplar o separar" title="Acoplar junto a los eventos / separar y mover">⇲</button><button type="button" id="ctlf-min" aria-label="Plegar o desplegar" title="Plegar / desplegar">–</button></div>
   <div class="bd">
     <div class="sl"><label for="sl-gas">Fuego</label><input type="range" id="sl-gas" min="0" max="100" step="5" value="60"><output id="sl-gas-o">—</output></div>
     <div class="sl air"><label for="sl-aire">Aire</label><input type="range" id="sl-aire" min="0" max="100" step="5" value="40"><output id="sl-aire-o">—</output></div>
-    <p class="small-note">Arrastra el título para moverlo. ↑ / ↓ suben o bajan el fuego.</p>
+    <p class="small-note">↑ / ↓ suben o bajan el fuego. «⇲» lo separa para moverlo.</p>
   </div>
 </div>
+<dialog id="d-alm"><div id="alm" style="padding:18px">
+        <h2>Alarmas por evento <span class="meta" style="text-transform:none;letter-spacing:0">· suenan y avisan en pantalla</span></h2>
+        <div id="alm-l"></div>
+        <div class="two" style="margin-top:10px">
+          <div><label for="alm-t">Cuándo</label><select id="alm-t"><option value="antes">Antes de (proyección)</option><option value="tras">Después de</option></select></div>
+          <div><label for="alm-e">Evento</label><select id="alm-e"></select></div>
+          <div><label for="alm-s">Segundos</label><input id="alm-s" type="number" inputmode="numeric" min="0" max="900" value="30"></div>
+          <div><label for="alm-m">Mensaje (opcional)</label><input id="alm-m" placeholder="Ej. Baja el fuego" autocomplete="off"></div>
+        </div>
+        <div class="row"><button class="btn small" id="alm-add" type="button">Agregar alarma</button></div>
+  <div class="row"><button class="btn ghost" id="alm-x" type="button">Cerrar</button></div></div></dialog>
+
 <dialog id="d-esp">
   <div style="padding:18px">
     <h2 class="serif" style="font-size:1.6rem">Ver en el teléfono</h2>
@@ -248,7 +306,7 @@ body{background:var(--bg)}
       <div><label for="c-sim">Velocidad del simulador</label><select id="c-sim"><option value="1">Real (1×)</option><option value="4">Rápido (4×)</option><option value="10">Muy rápido (10×)</option></select></div>
     </div>
     <label class="chk" style="display:flex;gap:8px;align-items:center;margin:10px 0 2px"><input type="checkbox" id="c-auto" checked> Detectar la carga automáticamente</label>
-    <p class="small-note">Cuando el grano cae de golpe unos 12 °C en menos de 10 s estando la tostadora caliente (≥ 100 °C), arranca el tueste solo y cuenta desde el inicio de la caída. También puedes marcar «Carga» a mano.</p>
+    <p class="small-note">Cuando el grano cae unos 20 °C en menos de 30 s estando la tostadora caliente (≥ 100 °C) y sigue bajando, arranca el tueste solo y cuenta desde el inicio de la caída. También puedes marcar «Carga» a mano.</p>
     <p class="small-note" id="c-live">Con los sensores conectados ves aquí qué marca cada canal. Si están al revés, cambia los canales.</p>
     <p class="small-note" id="c-err" style="color:var(--ember)"></p>
     <div class="row"><button class="btn primary" id="c-go" type="submit">Conectar</button><button class="btn ghost" type="button" id="c-close">Cerrar</button></div>
@@ -465,15 +523,18 @@ function prePush(){
 const prePack = nCarga => PRE.filter(p=>p.n < nCarga).slice(-300).map(p=>({t:p.n - nCarga, bt:+p.bt.toFixed(1), et:p.et==null?null:+p.et.toFixed(1)}));
 function autoCarga(){
   if((run && !run.done) || cfg.auto===false) { bufB.length = 0; return; }   // también tras descargar: la siguiente carga se detecta sola
+  if(run && run.done && nTick - (run.dropN||0) < 90){ bufB.length = 0; return; }   // el enfriamiento justo después de descargar no es una carga
   if(R.bt==null || now() - R.seenBt > 3000){ bufB.length = 0; return; }
   bufB.push({n:nTick, bt:R.bt, et:R.et}); if(bufB.length > 90) bufB.shift();
   const L = bufB.length; if(L < 30) return;
-  const base = L - 10; let pk = base; for(let i=base;i<L;i++) if(bufB[i].bt > bufB[pk].bt) pk = i;
-  const peak = bufB[pk], last = bufB[L-1];
-  if(peak.bt < 100 || peak.bt - last.bt < 12 || last.bt >= bufB[L-4].bt) return;
-  const antes = bufB.slice(Math.max(0, pk-60), pk+1);
-  if(antes.length < 15 || Math.max(...antes.map(p=>p.bt)) - peak.bt > 4) return;
-  mark("charge", {peak, buf:bufB.slice(pk)});
+  // carga = el grano baja ≥ 20 °C en los últimos 30 s desde una tostadora caliente y sigue bajando fuerte (≥ 5 °C en los últimos 7 s).
+  // La caída puede empezar despacio, por eso no se exige que antes estuviera estable.
+  const W = bufB.slice(L-30); let hi = 0; W.forEach((p,i)=>{ if(p.bt > W[hi].bt) hi = i; });
+  const last = bufB[L-1];
+  if(W[hi].bt < 100 || W[hi].bt - last.bt < 20 || bufB[L-8].bt - last.bt < 5) return;
+  // el origen de la curva es el último punto de esa meseta (a ≤ 3 °C del máximo), antes de que empiece a caer
+  let pk = L-30+hi; for(let i=pk;i<L;i++) if(bufB[i].bt >= W[hi].bt - 3) pk = i;
+  mark("charge", {peak: bufB[pk], buf: bufB.slice(pk)});
 }
 /* ================= proyección del secado y del 1er crack (como el «ETA» de Artisan) ================= */
 /* Con los últimos 75 s del grano se ajusta una parábola BT(τ) = a + b·τ + c·τ² (la subida por minuto va cayendo,
@@ -620,6 +681,8 @@ function checkAlarmasEv(){
   });
   if(sonar.length){ const m = [...new Set(sonar)].join(" · "); beep(); flash("⏰ " + m, 7000); espAlarma(m); }   // varias a la vez: un solo aviso
 }
+$("#b-alm").onclick = ()=>$("#d-alm").showModal();
+$("#alm-x").onclick = ()=>$("#d-alm").close();
 $("#alm-t").onchange = ()=>{ $("#alm-e").innerHTML = almOpts($("#alm-t").value); };
 $("#alm-e").innerHTML = almOpts("antes");
 $("#alm-add").onclick = ()=>{
@@ -726,6 +789,13 @@ function setCtl(k, v){
   renderLv(); draw();
 }
 const pre = {gas:null, aire:null};
+/* reparte las cajas del panel en dos columnas (en el teléfono se ven en una sola, por el orden CSS) */
+(function(){
+  const a = $("aside.ctrl"), c1 = document.createElement("div"), c2 = document.createElement("div"); c1.className = c2.className = "col";
+  ["#evbox"].forEach(s=>c1.appendChild($(s)));
+  ["#setup","#pj","#auc","#pend"].forEach(s=>c2.appendChild($(s)));
+  a.append(c1, c2);
+})();
 /* fuego y aire: control flotante con sliders (se mueve, se pliega y no tapa los botones de eventos) */
 const SL = [["gas", $("#sl-gas"), $("#sl-gas-o")], ["aire", $("#sl-aire"), $("#sl-aire-o")]];
 const curCtl = k => run ? run[k] : pre[k];
@@ -743,14 +813,21 @@ SL.forEach(([k, sl, o])=>{
 (function(){
   const box = $("#ctlf"), KEY = "tostar-ctlf"; let st = {}; try{ st = JSON.parse(localStorage.getItem(KEY)) || {}; }catch{}
   const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch{} };
-  const clamp = () => { if(st.x==null) return; const r = box.getBoundingClientRect();
+  const clamp = () => { if(st.dock || st.x==null) return; const r = box.getBoundingClientRect();
     st.x = Math.max(0, Math.min(innerWidth - r.width, st.x)); st.y = Math.max(0, Math.min(innerHeight - 44, st.y));
     box.style.left = st.x + "px"; box.style.top = st.y + "px"; box.style.bottom = "auto"; };
   if(st.min) box.classList.add("min");
-  clamp(); addEventListener("resize", clamp);
+  addEventListener("resize", clamp);
+  const dockear = (si) => { st.dock = si; box.classList.toggle("dock", si);
+    if(si){ ($("#evbox") || $("aside.ctrl")).after(box); box.style.left = box.style.top = box.style.bottom = ""; }
+    else { document.body.appendChild(box); clamp(); }
+    $("#ctlf-dock").textContent = si ? "⇱" : "⇲"; $("#ctlf-dock").title = si ? "Separar para moverlo sobre la pantalla" : "Acoplar junto a los eventos"; };
+  if(st.dock == null) st.dock = innerWidth >= 1000;   // en pantallas anchas empieza acoplado
+  dockear(st.dock);
+  $("#ctlf-dock").onclick = ()=>{ dockear(!st.dock); save(); };
   $("#ctlf-min").onclick = ()=>{ box.classList.toggle("min"); st.min = box.classList.contains("min"); save(); clamp(); };
   $("#ctlf-hd").onpointerdown = e=>{
-    if(e.target.closest("button")) return;
+    if(e.target.closest("button") || st.dock) return;
     const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
     const mv = ev=>{ st.x = ev.clientX - dx; st.y = ev.clientY - dy; clamp(); };
     const up = ()=>{ removeEventListener("pointermove", mv); removeEventListener("pointerup", up); save(); };

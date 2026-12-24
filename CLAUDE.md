@@ -51,7 +51,7 @@ Los cambios se hacen **directo en `main`** (sin ramas ni PR), por decisiÃ³n de
 ## Estado (13 de diciembre de 2026)
 
 Ya publicado en `main`:
-- **Tostar**: lectura por Phidget (USB directo o Network Server), simulador, graficado desde el precalentamiento, carga automÃ¡tica (caÃ­da del BT â‰¥ 12 Â°C en < 10 s), proyecciÃ³n de secado, 1er crack y descarga (en la grÃ¡fica y en la tarjeta Â«PrÃ³ximo eventoÂ»), Ã¡rea bajo la curva (AUC), alarmas por evento, control flotante de fuego y aire con sliders, guardado automÃ¡tico al descargar con cola sin conexiÃ³n y panel Â«Por completarÂ», peso esperado segÃºn tu merma, referencia sugerida por lote y Â«Repetir la anteriorÂ».
+- **Tostar**: lectura por Phidget (USB directo o Network Server), simulador, graficado desde el precalentamiento, carga automÃ¡tica (caÃ­da del BT â‰¥ 12 Â°C en < 10 s), proyecciÃ³n de secado, 1er crack y descarga (en la grÃ¡fica y en la tarjeta Â«PrÃ³ximo eventoÂ»), Ã¡rea bajo la curva (AUC), alarmas por evento, diseño de cabina (en pantallas anchas todo cabe sin bajar; las alarmas van en un diálogo) y control de fuego y aire con sliders, acoplado junto a los eventos o flotante, guardado automÃ¡tico al descargar con cola sin conexiÃ³n y panel Â«Por completarÂ», peso esperado segÃºn tu merma, referencia sugerida por lote y Â«Repetir la anteriorÂ».
 - **AlmacÃ©n**: existencias, pergamino/trilla/tuestes/empaque, rastreo y ficha, **maquila** (`lotes_pergamino.tipo` = `compra` o `maquila` y `.cliente`; la maquila no cuenta en las existencias propias), pestaÃ±a **QuÃ© tostar hoy** (pedidos por tostar â†’ tandas y lotes verdes, faltantes, bolsas y stickers; abre Tostar con el lote y los gramos puestos), pestaÃ±a **Merma** y pestaÃ±a **Maquila** (recibo por cliente con tarifas de trilla y tueste, copiar e imprimir).
 - `supabase/almacen.sql` ya corrido en Supabase, incluidas las columnas de maquila.
 
@@ -64,4 +64,5 @@ Pendiente:
    - ajustar los umbrales de la carga automÃ¡tica y la proyecciÃ³n con tuestes reales.
 2. Registrar en AlmacÃ©n el lote Don Pablo Honey y corregir P-2612-01 como maquila de Medina (ver SQL en la conversaciÃ³n).
 3. Ideas siguientes: costo real por bolsa, cataciÃ³n por tanda, QR con ficha pÃºblica del lote, unificar la numeraciÃ³n de tandas con la de Artisan (hoy la app usa el Ãºltimo `lote` + 1), etapa de fermentaciÃ³n.
+
 
