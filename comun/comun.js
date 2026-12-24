@@ -4,6 +4,8 @@ const SUPABASE_URL = "https://ujpkqkcejchggctibewk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_CATyhK3BlNjLvEDoQXWXbw_oxcPn8GU";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 let me = null;
+// consulta pública del lote: es la dirección que va en el QR de las bolsas (no la cambies con etiquetas ya pegadas)
+const URL_LOTE = "https://guiral97.github.io/CafeDelDormilon/lote/?c=";
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];

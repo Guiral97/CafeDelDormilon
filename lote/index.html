@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tu café · Café del Dormilón</title>
+<meta name="description" content="Consulta de qué finca viene tu café, cuándo se tostó y cómo prepararlo.">
+<link rel="icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
+<meta name="theme-color" content="#2B1A12">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../comun/comun.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<style>
+.top{background:var(--band);color:var(--band-ink);text-align:center;padding:18px 16px 22px;border-radius:0 0 28px 28px}
+.top img{width:64px;height:64px;border-radius:50%}
+.top h1{font:400 1.7rem/1.1 "Young Serif",Georgia,serif;margin-top:6px}
+.top p{margin:2px 0 0;color:var(--band-muted);font-weight:600}
+main{max-width:560px;margin:0 auto;padding:16px 16px 60px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:var(--shadow)}
+.card h2{font:400 1.25rem/1.2 "Young Serif",Georgia,serif;margin-bottom:8px}
+.card p{margin:8px 0 0}
+.estado{text-align:center}
+.estado .big{font:400 clamp(1.8rem,8vw,2.4rem)/1.1 "Young Serif",Georgia,serif;margin:4px 0}
+.estado.ok .big{color:var(--green)}.estado.ya .big{color:var(--ember)}
+.barra{display:flex;height:14px;border-radius:7px;overflow:hidden;margin-top:28px;position:relative;background:var(--soft)}
+.barra span{display:block;height:100%}
+.marca{position:relative;height:0}
+.marca i{position:absolute;bottom:0;transform:translateX(-50%);font-style:normal;font-weight:800;font-size:.8rem;white-space:nowrap;line-height:1;text-align:center}
+.marca i::after{content:"▼";display:block;font-size:.7rem}
+.ley{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;margin-top:10px;font-size:.82rem;font-weight:600;color:var(--muted)}
+.ley b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0}
+dt{color:var(--muted);font-weight:600;font-size:.9rem}dd{margin:0;font-weight:700}
+dl.origen+dl.origen{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+form{display:flex;gap:8px}
+.cta{display:grid;gap:8px}
+ul{padding-left:1.2em;margin:6px 0 0}
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="../img/logo.webp" alt="">
+  <h1>Café del Dormilón</h1>
+  <p>Conoce el café que tienes en tu taza</p>
+</header>
+<main>
+  <div id="res" aria-live="polite"></div>
+  <div class="card">
+    <label for="cod" style="margin-top:0">Código de tu bolsa</label>
+    <form id="f"><input id="cod" placeholder="E-2612-01" autocomplete="off" autocapitalize="characters"><button class="btn primary">Consultar</button></form>
+    <p class="meta">Está en la etiqueta, después de la palabra «Lote».</p>
+  </div>
+</main>
+
+<script src="../comun/comun.js"></script>
+<script>
+{
+const WA = "573052703353";
+
+/* ---------- guía de frescura: días desde el tueste. Ajusta aquí según lo que digan tus cataciones ---------- */
+// reposo: hasta ese día aún suelta gas · punto: hasta ese día está en lo mejor · rico: hasta ese día sigue bien
+const VENTANAS = {grano:{reposo:6, punto:30, rico:60}, molido:{reposo:2, punto:15, rico:30}};
+const AJUSTE_NIVEL = {"Claro":3, "Medio":0, "Medio-oscuro":-1, "Oscuro":-2};   // el tueste claro pide más reposo
+const METODOS = {
+  filtrado:{l:"Filtrado (V60, Chemex, cafetera)", extra:0, molienda:"Media, como sal gruesa fina",
+    receta:["15 g de café por 250 ml de agua","Agua a 92–94 °C (recién hervida, reposada 1 minuto)","Moja el café con 40 ml, espera 30–45 s y sigue vertiendo en círculos","Tiempo total: 2:30 a 3:30 min"]},
+  prensa:{l:"Prensa francesa", extra:-1, molienda:"Gruesa, como sal marina",
+    receta:["30 g de café por 450 ml de agua","Agua a 93 °C","Revuelve, espera 4 minutos y baja el émbolo despacio","Sírvelo todo: si se queda en la prensa, amarga"]},
+  moka:{l:"Moka (greca italiana)", extra:1, molienda:"Media fina, sin apretar el filtro",
+    receta:["Llena el filtro al ras, sin prensar","Agua caliente en la base, hasta la válvula","Fuego bajo y tapa abierta","Retírala apenas empiece a borbotear"]},
+  espresso:{l:"Espresso", extra:4, molienda:"Fina",
+    receta:["18 g de café para 36 g en la taza","25 a 32 segundos","Si sale muy rápido y ácido, muele más fino","Si sale lento y amargo, muele más grueso"]},
+  frio:{l:"Cold brew", extra:-2, molienda:"Gruesa",
+    receta:["100 g de café por 1 litro de agua fría","12 a 16 horas en la nevera","Cuela dos veces","Dura hasta una semana refrigerado"]}
+};
+const COLORES = ["var(--r2)","var(--green)","var(--accent)","var(--muted)"];
+
+let L = null, metodo = "filtrado";
+
+function frescura(dias, molido, nivel){
+  const v = VENTANAS[molido ? "molido" : "grano"];
+  const reposo = Math.max(0, v.reposo + (AJUSTE_NIVEL[nivel]||0) + (molido ? 0 : METODOS[metodo].extra));
+  return {reposo, punto: v.punto, rico: v.rico};
+}
+
+function estadoHtml(){
+  if(!L.tostado) return `<div class="card"><h2>Frescura</h2><p>Todavía no tenemos la fecha de tueste de este empaque.${L.vence?` Consúmelo antes del <b>${esc(dayLabel(L.vence))}</b>.`:""}</p></div>`;
+  const dias = Math.max(0, -daysFrom(L.tostado)), molido = /molido/i.test(L.molienda||""), f = frescura(dias, molido, L.niveles[0]);
+  const faltan = n => `${n} ${n===1?"día":"días"}`;
+  let cls = "", titulo, texto;
+  if(L.vence && daysFrom(L.vence) < 0){ cls = "ya"; titulo = "Pasó su fecha"; texto = `La fecha de consumo era el ${dayLabel(L.vence)}. Revisa que huela bien antes de prepararlo.`; }
+  else if(dias < f.reposo){ titulo = "Está reposando"; texto = `Recién tostado todavía suelta gas y puede saber disparejo. Su mejor momento empieza en ${faltan(f.reposo - dias)}.`; }
+  else if(dias <= f.punto){ cls = "ok"; titulo = "¡En su punto!"; texto = `Es el mejor momento para disfrutarlo: aroma y sabor completos. Te quedan ${faltan(f.punto - dias)} en este punto.`; }
+  else if(dias <= f.rico){ cls = "ok"; titulo = "Todavía muy rico"; texto = `Ya pasó el pico de aroma, pero sigue sabroso. Disfrútalo en los próximos ${faltan(f.rico - dias)}.`; }
+  else { cls = "ya"; titulo = "Perdiendo aroma"; texto = "Se puede tomar con tranquilidad, pero ya no está como recién tostado. Queda muy bien en cold brew o con leche."; }
+  const fin = Math.max(f.rico + 15, Math.min(dias, f.rico + 60));
+  const tramos = [f.reposo, f.punto - f.reposo, f.rico - f.punto, fin - f.rico];
+  const pos = Math.min(96, Math.max(4, dias / fin * 100));
+  return `<div class="card estado ${cls}"><span class="k">Hoy tu café tiene ${esc(faltan(dias))} de tostado</span>
+    <div class="big">${titulo}</div><p>${esc(texto)}</p>
+    <div class="barra">${tramos.map((d,i)=>`<span style="width:${d/fin*100}%;background:${COLORES[i]}"></span>`).join("")}</div>
+    <div class="marca" style="top:-14px"><i style="left:${pos}%">Hoy</i></div>
+    <div class="ley">${["Reposo","En su punto","Muy rico","Menos aroma"].map((t,i)=>`<span><b style="background:${COLORES[i]}"></b>${t}</span>`).join("")}</div>
+    <p class="meta">Guía aproximada para café ${molido?"molido":"en grano"}; con la bolsa cerrada y bien guardada.</p></div>`;
+}
+
+function render(){
+  if(!L) return;
+  const m = METODOS[metodo], molido = /molido/i.test(L.molienda||"");
+  const fila = (k,v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : "";
+  const origen = L.origenes.map(o=>`<dl class="origen">${fila("Finca", o.finca)}${fila("Lugar", o.municipio)}${fila("Altitud", o.altitud ? num(o.altitud,0)+" msnm" : "")}${fila("Variedad", o.variedad)}${fila("Proceso", o.proceso)}</dl>`).join("");
+  const msg = `¡Hola! Quiero volver a pedir el café del lote ${L.codigo}.`;
+  $("#res").innerHTML = `<div style="display:grid;gap:14px">
+    ${estadoHtml()}
+    <div class="card"><h2>Prepáralo a tu manera</h2>
+      <div class="chips" role="group" aria-label="Método">${Object.entries(METODOS).map(([k,v])=>`<button class="chip" type="button" data-m="${k}" aria-pressed="${k===metodo}">${esc(v.l)}</button>`).join("")}</div>
+      <p><b>Molienda:</b> ${esc(m.molienda)}${molido?` <span class="meta">(el tuyo viene ${esc(L.molienda.toLowerCase())})</span>`:""}</p>
+      <ul>${m.receta.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>
+    <div class="card"><h2>De dónde viene</h2>${origen || `<p class="meta">Pronto tendremos la historia de este origen.</p>`}</div>
+    <div class="card"><h2>Tu bolsa</h2><dl>${fila("Lote", L.codigo)}${fila("Presentación", [L.presentacion, L.molienda].filter(Boolean).join(" · "))}
+      ${fila("Tostado", L.tostado && dayLabel(L.tostado))}${fila("Tueste", L.niveles.join(", "))}${fila("Empacado", L.empacado && dayLabel(L.empacado))}${fila("Consumir antes de", L.vence && dayLabel(L.vence))}</dl></div>
+    <div class="card"><h2>Cuídalo</h2><ul><li>Cierra bien la bolsa y sácale el aire.</li><li>Guárdalo en un lugar fresco, seco y sin luz. No en la nevera.</li><li>Muele justo antes de preparar, si puedes.</li></ul></div>
+    <div class="cta"><a class="btn primary" href="https://wa.me/${WA}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Volver a pedirlo por WhatsApp</a>
+      <a class="btn" href="../catalogo/">Ver métodos y accesorios</a></div></div>`;
+}
+
+async function buscar(codigo){
+  codigo = codigo.trim().toUpperCase().replace(/\s+/g,"");
+  if(!codigo) return;
+  $("#cod").value = codigo; L = null;
+  $("#res").innerHTML = `<div class="card">Buscando ${esc(codigo)}…</div>`;
+  const {data, error} = await sb.rpc("lote_publico", {p_codigo: codigo});
+  if($("#cod").value !== codigo) return;
+  if(error) return $("#res").innerHTML = `<div class="card">No pudimos consultar en este momento. Intenta de nuevo en un rato.</div>`;
+  if(!data) return $("#res").innerHTML = `<div class="card">No encontramos el lote <b>${esc(codigo)}</b>. Revisa que esté escrito como en tu bolsa, por ejemplo E-2612-01.</div>`;
+  L = data; render();
+}
+
+$("#res").onclick = e => { const b = e.target.closest("[data-m]"); if(b){ metodo = b.dataset.m; render(); $(`[data-m="${metodo}"]`).focus({preventScroll:true}); } };
+$("#f").onsubmit = e => { e.preventDefault(); const c = $("#cod").value.trim().toUpperCase(); history.replaceState(null, "", "?c=" + encodeURIComponent(c)); buscar(c); };
+buscar(new URLSearchParams(location.search).get("c") || "");
+}
+</script>
+</body>
+</html>

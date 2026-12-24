@@ -11,6 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../comun/comun.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
 .top{background:var(--band);color:var(--band-ink);border-radius:0 0 28px 28px}
 .top-in{max-width:1100px;margin:0 auto;padding:14px 16px 20px}
@@ -43,6 +44,9 @@
 .etq .eh b{font:400 13pt "Young Serif",Georgia,serif}
 .etq .eo{font-weight:800}.etq .ep{font-weight:800;font-size:10pt}
 .etq .ef{margin-top:auto;display:flex;justify-content:space-between;gap:2mm;align-items:end;border-top:1px solid #000;padding-top:1mm;font-size:7.5pt}
+.etq.con-qr{position:relative;padding-right:23mm}
+.etq .qr{position:absolute;right:2mm;top:50%;transform:translateY(-50%);width:20mm;height:20mm}
+.r5030 .etq.con-qr{padding-right:15.5mm}.r5030 .etq .qr{right:1mm;width:14mm;height:14mm}
 .r8050 .etq{width:80mm}
 .r5030 .etq{width:50mm;height:30mm;padding:1.5mm 2mm;gap:.2mm;font-size:5.5pt;line-height:1.15}
 .r5030 .etq .eh img{width:4.5mm;height:4.5mm}.r5030 .etq .eh b{font-size:8pt}.r5030 .etq .ep{font-size:6.5pt}
@@ -459,7 +463,7 @@ function ficha(u){
   if(uq(P.map(p=>p.variedad))) L.push("Variedad: " + uq(P.map(p=>p.variedad)));
   if(uq(P.map(p=>p.proceso))) L.push("Proceso: " + uq(P.map(p=>p.proceso)));
   if(T.length){ L.push("Tostado: " + uq(T.map(t=>dayLabel(t.fecha)))); if(uq(T.map(t=>t.nivel))) L.push("Tueste: " + uq(T.map(t=>t.nivel))); }
-  if(u.k==="E") L.push(`Presentación: ${u.x.presentacion}${u.x.molienda?" · "+u.x.molienda:""}`, "Consumir antes de: " + dayLabel(u.x.vence));
+  if(u.k==="E") L.push(`Presentación: ${u.x.presentacion}${u.x.molienda?" · "+u.x.molienda:""}`, "Consumir antes de: " + dayLabel(u.x.vence), "Frescura y preparación: " + URL_LOTE + u.x.codigo);
   return L.join("\n");
 }
 function vTrace(v){
@@ -493,11 +497,13 @@ function etqDatos(e){
   return {finca, maq, cafe, tueste};
 }
 // lo que puede llevar la etiqueta; lo que se marque queda recordado en este equipo
-const ETQ_CAMPOS = [["logo","Logo"],["marca","Nombre de la marca"],["para","Para quién"],["finca","Finca"],["cafe","Variedad y proceso"],["tueste","Tueste"],["peso","Peso y molienda"],["lote","Lote"],["vence","Vencimiento"]];
+const ETQ_CAMPOS = [["logo","Logo"],["marca","Nombre de la marca"],["para","Para quién"],["finca","Finca"],["cafe","Variedad y proceso"],["tueste","Tueste"],["peso","Peso y molienda"],["lote","Lote"],["vence","Vencimiento"],["qr","QR de frescura"]];
 const getOp = () => { let s = {}; try{ s = JSON.parse(localStorage.getItem("alm-etq-op")) || {}; }catch{}
   return {ver: Object.fromEntries(ETQ_CAMPOS.map(([k])=>[k, s.ver?.[k] !== false])), msg: s.msg || "", para: ""}; };
 const setOp = op => { try{ localStorage.setItem("alm-etq-op", JSON.stringify({ver:op.ver, msg:op.msg})); }catch{} };
 const logoImg = new Image(); logoImg.src = "../img/logo.webp";
+// QR que abre la consulta pública del lote (lote/)
+const qrDe = codigo => { const q = qrcode(0, "M"); q.addData(URL_LOTE + encodeURIComponent(codigo)); q.make(); return q; };
 // el contenido es el mismo para la impresora Bluetooth y para las hojas
 function etqContenido(e, op){
   const d = etqDatos(e), v = op.ver;
@@ -511,12 +517,13 @@ function etqContenido(e, op){
       [v.peso ? shortSize(e.presentacion) + (e.molienda ? " · "+e.molienda : "") : "", true],
       [op.msg, false]
     ].filter(([t])=>t),
+    qr: v.qr && window.qrcode ? qrDe(e.codigo) : null,   // sin la librería, la etiqueta sale sin QR
     lote: v.lote ? "Lote " + e.codigo : "", vence: v.vence ? "Consumir antes de " + dayLabel(e.vence) : ""
   };
 }
 function etqHTML(e, op){
   const c = etqContenido(e, op);
-  return `<div class="etq">${c.logo||c.marca ? `<div class="eh">${c.logo?`<img src="../img/logo.webp" alt="">`:""}<b>${esc(c.marca)}</b></div>` : ""}
+  return `<div class="etq${c.qr?" con-qr":""}">${c.qr ? c.qr.createSvgTag({cellSize:4, margin:0, scalable:true}).replace("<svg ", '<svg class="qr" ') : ""}${c.logo||c.marca ? `<div class="eh">${c.logo?`<img src="../img/logo.webp" alt="">`:""}<b>${esc(c.marca)}</b></div>` : ""}
     ${c.lineas.map(([t,f])=>`<div class="${f?"eo":"ec"}">${esc(t)}</div>`).join("")}
     ${c.lote||c.vence ? `<div class="ef"><b>${esc(c.lote)}</b><span>${esc(c.vence)}</span></div>` : ""}</div>`;
 }
@@ -525,16 +532,19 @@ function etqHTML(e, op){
 function etqCanvas(e, op){
   const d = etqContenido(e, op), c = document.createElement("canvas"); c.width = 400; c.height = 200;
   const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0,0,400,200); g.fillStyle = "#000";
+  // con QR, el texto usa solo la columna izquierda
+  const n = d.qr ? d.qr.getModuleCount() : 0, punto = d.qr ? Math.max(2, Math.floor(108 / n)) : 0, lado = n * punto;
+  const derecha = d.qr ? 374 - lado - 12 : 370;
   // primero se achica la letra para que el texto quepa; solo si aun así no cabe, se recorta
   const linea = (t, y, peso, size, x=8, fam="Figtree, sans-serif") => {
-    const max = 370 - x, font = s => `${peso} ${s}px ${fam}`;
+    const max = derecha - x, font = s => `${peso} ${s}px ${fam}`;
     let s = size; g.font = font(s);
     while(s > 14 && g.measureText(t).width > max) g.font = font(--s);
     if(g.measureText(t).width > max){ while(t && g.measureText(t+"…").width > max) t = t.slice(0,-1); t += "…"; }
     g.fillText(t, x, y);
   };
   // logo: solo la tinta negra del sello (el fondo café se volvería una mancha)
-  const conLogo = d.logo && logoImg.complete && logoImg.naturalWidth;
+  const conLogo = d.logo && !d.qr && logoImg.complete && logoImg.naturalWidth;   // con QR no cabe el sello grande
   if(conLogo){
     const l = document.createElement("canvas"); l.width = l.height = 92;
     const x = l.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0,0,92,92); x.drawImage(logoImg, 0,0,92,92);
@@ -545,11 +555,15 @@ function etqCanvas(e, op){
   const izq = y => conLogo && y < 122 ? 102 : 8;   // al lado del logo, el texto se corre
   let top = 28, bottom = 196;
   if(d.marca){ linea(d.marca, 54, 400, 30, izq(28), '"Young Serif", Georgia, serif'); top = 62; }
-  if(d.lote && d.vence){ g.fillRect(8, 156, 362, 2); linea(d.lote, 178, 800, 20); linea(d.vence, 196, 700, 16); bottom = 154; }
-  else if(d.lote || d.vence){ g.fillRect(8, 172, 362, 2); linea(d.lote || d.vence, 194, 800, 18); bottom = 170; }
+  if(d.lote && d.vence){ g.fillRect(8, 156, derecha-8, 2); linea(d.lote, 178, 800, 20); linea(d.vence, 196, 700, 16); bottom = 154; }
+  else if(d.lote || d.vence){ g.fillRect(8, 172, derecha-8, 2); linea(d.lote || d.vence, 194, 800, 18); bottom = 170; }
   // las líneas del medio se achican si son muchas, para que quepan todas
   const alto = Math.min(28, Math.floor((bottom - top) / Math.max(1, d.lineas.length)));
   d.lineas.forEach(([t,f], i)=>{ const y = top + alto*i + alto - 3; linea(t, y, f?800:700, Math.min(22, alto-1), izq(y - alto + 4)); });
+  if(d.qr){
+    const x0 = 372 - lado, y0 = 194 - lado;
+    for(let y=0; y<n; y++) for(let x=0; x<n; x++) if(d.qr.isDark(y,x)) g.fillRect(x0+x*punto, y0+y*punto, punto, punto);
+  }
   // blanco y negro puro, igual a como sale impresa
   const img = g.getImageData(0,0,400,200), px = img.data;
   for(let i=0; i<px.length; i+=4) px[i] = px[i+1] = px[i+2] = px[i]*.3 + px[i+1]*.59 + px[i+2]*.11 < 150 ? 0 : 255;

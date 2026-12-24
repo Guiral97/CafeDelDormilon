@@ -37,6 +37,16 @@
   const session = {user:{email:"prueba@dormilon.co"}};
   window.supabase = {createClient(){ return {
     from: t => new Q(t),
+    // imita la función lote_publico de supabase/publico.sql
+    rpc: async (fn, a) => {
+      if(fn!=="lote_publico") return {data:null, error:{message:"function does not exist"}};
+      const e = DB.empaques.find(x=>x.codigo===a.p_codigo); if(!e) return {data:null, error:null};
+      const t = (e.tandas||[]).map(o=>DB.tostiones.find(x=>x.id===o.id)).filter(Boolean);
+      const pc = DB.trillas.filter(v=>t.some(x=>x.lote_verde===v.codigo)).flatMap(v=>(v.origen||[]).map(o=>o.codigo));
+      return {error:null, data:{codigo:e.codigo, presentacion:e.presentacion, molienda:e.molienda, empacado:e.fecha, vence:e.vence,
+        tostado: t.map(x=>x.fecha).sort()[0] || null, niveles:[...new Set(t.map(x=>x.nivel).filter(Boolean))],
+        origenes: DB.lotes_pergamino.filter(p=>pc.includes(p.codigo)).map(p=>({finca:p.proveedor, municipio:p.municipio, altitud:p.altitud, variedad:p.variedad, proceso:p.proceso}))}};
+    },
     auth:{ getSession: async()=>({data:{session}}), onAuthStateChange(){}, signInWithPassword: async()=>({}), signOut: async()=>({}) },
     // canales: los de «broadcast» viajan entre pestañas del mismo navegador (BroadcastChannel); el resto se ignora
     channel(name){
